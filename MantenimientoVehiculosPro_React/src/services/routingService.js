@@ -97,10 +97,53 @@ export const geocodeAddress = async (addressQuery) => {
 };
 
 /**
- * Calcula la ruta de conducción real calle por calle con OSRM
+ * Normaliza una ruta devuelta por OSRM a formato estándar de VehículosPro
  */
-export const calculateDrivingRoute = async (origin, dest, isRoundTrip = false) => {
-  // 1. Obtener coordenadas de origen y destino si vienen como texto
+const normalizeOsrmRoute = (osrmRoute, origCoords, destCoords, origName, destName, isRoundTrip, idx = 0, isAvoidHighway = false) => {
+  const oneWayDistanceKm = parseFloat((osrmRoute.distance / 1000).toFixed(1));
+  const oneWayDurationMin = Math.max(1, Math.round(osrmRoute.duration / 60));
+  const avgSpeedKmh = oneWayDurationMin > 0
+    ? parseFloat(((oneWayDistanceKm / oneWayDurationMin) * 60).toFixed(1))
+    : 45;
+
+  let distanceKm = oneWayDistanceKm;
+  let durationMin = oneWayDurationMin;
+
+  if (isRoundTrip) {
+    distanceKm = parseFloat((distanceKm * 2).toFixed(1));
+    durationMin = durationMin * 2;
+  }
+
+  const leafletCoords = osrmRoute.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+  const hours = Math.floor(durationMin / 60);
+  const mins = durationMin % 60;
+  const durationText = hours > 0 ? `${hours}h ${mins}m` : `${mins} min`;
+
+  return {
+    id: isAvoidHighway ? `alt-no-hwy-${idx}` : `route-${idx}`,
+    success: true,
+    distanceKm,
+    oneWayDistanceKm,
+    durationMin,
+    oneWayDurationMin,
+    avgSpeedKmh,
+    durationText,
+    coordinates: leafletCoords,
+    originCoords: [origCoords.lat, origCoords.lng],
+    destCoords: [destCoords.lat, destCoords.lng],
+    originName: origName,
+    destName: destName,
+    summary: osrmRoute.legs?.[0]?.summary || (isAvoidHighway ? 'Vías Secundarias (Alternativa sin autopista)' : 'Ruta Optimizada'),
+    isAvoidHighway,
+    isVerifiedGps: true
+  };
+};
+
+/**
+ * Calcula ruta principal y rutas alternativas reales (incluyendo intento sin autopistas para ahorrar TAG)
+ * 100% gratuito mediante OSRM público
+ */
+export const calculateAlternativeRoutes = async (origin, dest, isRoundTrip = false) => {
   let origCoords = origin;
   let destCoords = dest;
 
@@ -119,64 +162,79 @@ export const calculateDrivingRoute = async (origin, dest, isRoundTrip = false) =
     destName = geo.displayName;
   }
 
-  // 2. Consultar OSRM
+  const coordPair = `${origCoords.lng},${origCoords.lat};${destCoords.lng},${destCoords.lat}`;
+  const mainUrl = `https://router.project-osrm.org/route/v1/driving/${coordPair}?overview=full&geometries=geojson&alternatives=3`;
+  const noHighwayUrl = `https://router.project-osrm.org/route/v1/driving/${coordPair}?overview=full&geometries=geojson&exclude=motorway`;
+
+  const collected = [];
+
   try {
-    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origCoords.lng},${origCoords.lat};${destCoords.lng},${destCoords.lat}?overview=full&geometries=geojson`;
-    const res = await fetch(osrmUrl);
-    
-    if (res.ok) {
-      const data = await res.json();
-      if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
-        const bestRoute = data.routes[0];
-        
-        let distanceKm = parseFloat((bestRoute.distance / 1000).toFixed(1));
-        let durationMin = Math.round(bestRoute.duration / 60);
+    const [mainRes, noHwyRes] = await Promise.allSettled([
+      fetch(mainUrl),
+      fetch(noHighwayUrl)
+    ]);
 
-        if (isRoundTrip) {
-          distanceKm = parseFloat((distanceKm * 2).toFixed(1));
-          durationMin = durationMin * 2;
+    if (mainRes.status === 'fulfilled' && mainRes.value.ok) {
+      const data = await mainRes.value.json();
+      if (data.code === 'Ok' && Array.isArray(data.routes)) {
+        data.routes.forEach((r, idx) => {
+          collected.push(normalizeOsrmRoute(r, origCoords, destCoords, origName, destName, isRoundTrip, idx, false));
+        });
+      }
+    }
+
+    if (noHwyRes.status === 'fulfilled' && noHwyRes.value.ok) {
+      const dataNoHwy = await noHwyRes.value.json();
+      if (dataNoHwy.code === 'Ok' && Array.isArray(dataNoHwy.routes) && dataNoHwy.routes.length > 0) {
+        const alt = normalizeOsrmRoute(dataNoHwy.routes[0], origCoords, destCoords, origName, destName, isRoundTrip, 0, true);
+        // Deduplicar si es prácticamente idéntica a una ruta ya recolectada
+        const isDuplicate = collected.some(
+          (c) => Math.abs(c.oneWayDistanceKm - alt.oneWayDistanceKm) <= 0.4 &&
+                 Math.abs(c.oneWayDurationMin - alt.oneWayDurationMin) <= 2 &&
+                 c.summary === alt.summary
+        );
+        if (!isDuplicate) {
+          collected.push(alt);
         }
-
-        // Convertir geometry [lon, lat] -> Leaflet [lat, lon]
-        const leafletCoords = bestRoute.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-
-        const hours = Math.floor(durationMin / 60);
-        const mins = durationMin % 60;
-        const durationText = hours > 0 ? `${hours}h ${mins}m` : `${mins} min`;
-
-        return {
-          success: true,
-          distanceKm,
-          durationMin,
-          durationText,
-          coordinates: leafletCoords,
-          originCoords: [origCoords.lat, origCoords.lng],
-          destCoords: [destCoords.lat, destCoords.lng],
-          originName: origName,
-          destName: destName,
-          summary: bestRoute.legs[0]?.summary || 'Ruta Urbana Optimizada',
-          isVerifiedGps: true
-        };
       }
     }
   } catch (err) {
-    console.warn("Fallo de OSRM, recurriendo a cálculo con factor de curvatura vial:", err);
+    console.warn("Fallo al obtener rutas alternativas OSRM:", err);
   }
 
-  // 3. Fallback vial: Haversine + factor de curvatura urbano de 1.32
+  if (collected.length > 0) {
+    // Deduplicar rutas casi idénticas manteniendo máximo 3 alternativas claras
+    const uniqueRoutes = [];
+    for (const r of collected) {
+      const dup = uniqueRoutes.some(
+        (u) => Math.abs(u.oneWayDistanceKm - r.oneWayDistanceKm) <= 0.3 &&
+               Math.abs(u.oneWayDurationMin - r.oneWayDurationMin) <= 1 &&
+               u.summary === r.summary
+      );
+      if (!dup) uniqueRoutes.push(r);
+    }
+    return {
+      success: true,
+      routes: uniqueRoutes.slice(0, 3),
+      primary: uniqueRoutes[0]
+    };
+  }
+
+  // Fallback vial si OSRM no responde
   const directDistance = calculateHaversineDistanceKm(origCoords.lat, origCoords.lng, destCoords.lat, destCoords.lng);
-  let distanceKm = parseFloat((directDistance * 1.32).toFixed(1));
-  let durationMin = Math.round(distanceKm * 2.2); // Promedio 30 km/h en ciudad
+  const oneWayDistanceKm = Math.max(1, parseFloat((directDistance * 1.32).toFixed(1)));
+  const oneWayDurationMin = Math.max(1, Math.round(oneWayDistanceKm * 2.2));
+  const distanceKm = isRoundTrip ? parseFloat((oneWayDistanceKm * 2).toFixed(1)) : oneWayDistanceKm;
+  const durationMin = isRoundTrip ? oneWayDurationMin * 2 : oneWayDurationMin;
 
-  if (isRoundTrip) {
-    distanceKm = parseFloat((distanceKm * 2).toFixed(1));
-    durationMin = durationMin * 2;
-  }
-
-  return {
+  const fallback = {
+    id: 'fallback-0',
     success: true,
     distanceKm: Math.max(1, distanceKm),
+    oneWayDistanceKm,
     durationMin,
+    oneWayDurationMin,
+    avgSpeedKmh: parseFloat(((oneWayDistanceKm / oneWayDurationMin) * 60).toFixed(1)),
     durationText: `${durationMin} min`,
     coordinates: [[origCoords.lat, origCoords.lng], [destCoords.lat, destCoords.lng]],
     originCoords: [origCoords.lat, origCoords.lng],
@@ -184,6 +242,21 @@ export const calculateDrivingRoute = async (origin, dest, isRoundTrip = false) =
     originName: origName,
     destName: destName,
     summary: 'Distancia Vial Estimada',
+    isAvoidHighway: false,
     isVerifiedGps: false
   };
+
+  return {
+    success: true,
+    routes: [fallback],
+    primary: fallback
+  };
+};
+
+/**
+ * Calcula la ruta de conducción real calle por calle con OSRM (compatibilidad)
+ */
+export const calculateDrivingRoute = async (origin, dest, isRoundTrip = false) => {
+  const { primary } = await calculateAlternativeRoutes(origin, dest, isRoundTrip);
+  return primary;
 };

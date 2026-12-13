@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Navigation, 
-  MapPin, 
-  Car, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Play, 
-  History, 
-  Compass, 
+import {
+  Navigation,
+  MapPin,
+  Car,
+  AlertTriangle,
+  CheckCircle2,
+  Play,
+  History,
+  Compass,
   RotateCcw,
   Sparkles,
   ArrowRight,
@@ -39,9 +39,12 @@ import {
   Pause
 } from 'lucide-react';
 import Toast from '../components/Toast';
+import RouteCostBreakdown from '../components/RouteCostBreakdown';
+import RouteRadarPanel from '../components/RouteRadarPanel';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { calculateDrivingRoute, calculateHaversineDistanceKm, CHILE_PRESET_LOCATIONS } from '../services/routingService';
+import { calculateAlternativeRoutes, calculateHaversineDistanceKm, CHILE_PRESET_LOCATIONS } from '../services/routingService';
+import { RADAR_CATEGORIES } from '../services/routeRadarService';
 
 // Capas de mapas con nombres de calles de alta nitidez en español
 const MAP_STYLES = {
@@ -150,6 +153,11 @@ const RutasGPS = () => {
   const [isRoundTrip, setIsRoundTrip] = useState(false);
   const [calculatingRoute, setCalculatingRoute] = useState(false);
   const [verifiedRouteInfo, setVerifiedRouteInfo] = useState(null);
+  const [predefinedRouteGeo, setPredefinedRouteGeo] = useState(null);
+  const [alternativeRoutes, setAlternativeRoutes] = useState([]);
+  const [selectedAltIndex, setSelectedAltIndex] = useState(0);
+  const [radarPois, setRadarPois] = useState([]);
+  const [tripCostSummary, setTripCostSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [dispatching, setDispatching] = useState(false);
   const [tripHistory, setTripHistory] = useState([]);
@@ -191,6 +199,8 @@ const RutasGPS = () => {
   const currentTileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
   const routePolylineRef = useRef(null);
+  const altPolylinesLayerRef = useRef(null);
+  const poiMarkersLayerRef = useRef(null);
   const customWaypointsLayerRef = useRef(null);
   const liveTrailPolylineRef = useRef(null);
   const simulationIntervalRef = useRef(null);
@@ -273,7 +283,7 @@ const RutasGPS = () => {
         try {
           const saved = localStorage.getItem('vehiculospro_historial_jornadas');
           if (saved) localHist = JSON.parse(saved);
-        } catch (e) {}
+        } catch (e) { }
 
         const seen = new Set();
         const merged = [];
@@ -313,7 +323,7 @@ const RutasGPS = () => {
     if (savedTrips) {
       try {
         setTripHistory(JSON.parse(savedTrips));
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Jornada activa guardada
@@ -321,7 +331,7 @@ const RutasGPS = () => {
     if (savedActiveShift) {
       try {
         setActiveShift(JSON.parse(savedActiveShift));
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // Historial de jornadas guardado
@@ -329,7 +339,7 @@ const RutasGPS = () => {
     if (savedShiftHist) {
       try {
         setShiftHistory(JSON.parse(savedShiftHist));
-      } catch (e) {}
+      } catch (e) { }
     }
 
     return () => {
@@ -461,15 +471,18 @@ const RutasGPS = () => {
   const activeVehicle = vehicles.find(v => v.id === Number(selectedVehicleId)) || null;
   const isCustom = routeMode === 'CUSTOM';
   const isLibre = routeMode === 'LIBRE';
-  const currentDistanceKm = isLibre 
-    ? Number(liveTramitesKm.toFixed(1)) 
-    : (isCustom ? Number(customDistance || 0) : selectedRoute.distanceKm);
+  const predefinedBaseDistance = predefinedRouteGeo?.oneWayDistanceKm || selectedRoute.distanceKm;
+  const currentDistanceKm = isLibre
+    ? Number(liveTramitesKm.toFixed(1))
+    : (isCustom
+      ? Number(customDistance || 0)
+      : Number((isRoundTrip ? predefinedBaseDistance * 2 : predefinedBaseDistance).toFixed(1)));
   const projectedKm = activeVehicle ? (activeVehicle.kilometraje + currentDistanceKm) : 0;
 
   // Regla de Negocio: Validar si el vehículo tiene conductor asignado responsable
   const hasAssignedDriver = !!(
-    activeVehicle?.propietarioId || 
-    (selectedDriverId && selectedDriverId !== 'NONE') || 
+    activeVehicle?.propietarioId ||
+    (selectedDriverId && selectedDriverId !== 'NONE') ||
     (activeShift && activeShift.vehiculoId === activeVehicle?.id)
   );
 
@@ -538,8 +551,8 @@ const RutasGPS = () => {
 
   const predictiveImpact = checkPredictiveImpact();
 
-  // Dibujar ruta seleccionada
-  useEffect(() => {
+  // Helper para dibujar ruta activa + rutas alternativas clicables en Leaflet
+  const drawRoutesOnMap = useCallback((routesList, activeIdx, accentColor = '#10b981', onPickAlt = null) => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
@@ -547,24 +560,212 @@ const RutasGPS = () => {
       map.removeLayer(routePolylineRef.current);
       routePolylineRef.current = null;
     }
+    if (altPolylinesLayerRef.current) {
+      map.removeLayer(altPolylinesLayerRef.current);
+      altPolylinesLayerRef.current = null;
+    }
     if (customWaypointsLayerRef.current) {
       map.removeLayer(customWaypointsLayerRef.current);
       customWaypointsLayerRef.current = null;
     }
 
-    if (!isCustom && selectedRoute) {
-      const latlngs = [selectedRoute.origin, selectedRoute.dest];
-      routePolylineRef.current = L.polyline(latlngs, {
-        color: '#2563eb',
-        weight: 5,
-        opacity: 0.85,
-        dashArray: '8, 8',
+    if (!routesList || routesList.length === 0) return;
+
+    // 1. Dibujar alternativas no seleccionadas en gris punteado (clicables)
+    const altGroup = L.layerGroup();
+    routesList.forEach((rt, idx) => {
+      if (idx === activeIdx || !rt?.coordinates?.length) return;
+      const altLine = L.polyline(rt.coordinates, {
+        color: '#94a3b8',
+        weight: 4,
+        opacity: 0.65,
+        dashArray: '7, 8',
+        lineCap: 'round'
+      });
+      altLine.bindTooltip(
+        `${rt.isAvoidHighway ? '🌿 Sin Autopistas' : `Alternativa ${idx + 1}`}: ${rt.oneWayDistanceKm} km (${rt.durationText}) — Clic para elegir`,
+        { sticky: true }
+      );
+      if (onPickAlt) {
+        altLine.on('click', () => onPickAlt(idx));
+      }
+      altLine.addTo(altGroup);
+    });
+    altGroup.addTo(map);
+    altPolylinesLayerRef.current = altGroup;
+
+    // 2. Dibujar ruta activa resaltada encima
+    const chosen = routesList[activeIdx] || routesList[0];
+    if (chosen?.coordinates?.length >= 2) {
+      routePolylineRef.current = L.polyline(chosen.coordinates, {
+        color: accentColor,
+        weight: 6,
+        opacity: 0.92,
         lineCap: 'round'
       }).addTo(map);
 
+      const waypointsGroup = L.layerGroup();
+      const startIcon = L.divIcon({
+        className: 'custom-gps-pin',
+        html: `<div style="background: #10b981; color: white; padding: 3px 8px; border-radius: 10px; font-weight: 800; font-size: 11px; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.4); display: flex; align-items: center; gap: 4px; white-space: nowrap;">🟢 Origen</div>`,
+        iconSize: [60, 24],
+        iconAnchor: [30, 12]
+      });
+      const destIcon = L.divIcon({
+        className: 'custom-gps-pin',
+        html: `<div style="background: #ef4444; color: white; padding: 3px 8px; border-radius: 10px; font-weight: 800; font-size: 11px; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.4); display: flex; align-items: center; gap: 4px; white-space: nowrap;">🔴 Destino</div>`,
+        iconSize: [60, 24],
+        iconAnchor: [30, 12]
+      });
+
+      if (chosen.originCoords) L.marker(chosen.originCoords, { icon: startIcon }).addTo(waypointsGroup);
+      if (chosen.destCoords) L.marker(chosen.destCoords, { icon: destIcon }).addTo(waypointsGroup);
+      waypointsGroup.addTo(map);
+      customWaypointsLayerRef.current = waypointsGroup;
+
       map.fitBounds(routePolylineRef.current.getBounds(), { padding: [50, 50] });
     }
-  }, [selectedRoute, isCustom]);
+  }, []);
+
+  // Cambiar entre ruta principal y alternativas (ahorro TAG / combustible)
+  const handleSelectAlternativeRoute = useCallback((idx) => {
+    const chosen = alternativeRoutes[idx];
+    if (!chosen) return;
+    setSelectedAltIndex(idx);
+
+    if (routeMode === 'CUSTOM') {
+      const dist = isRoundTrip ? parseFloat((chosen.oneWayDistanceKm * 2).toFixed(1)) : chosen.oneWayDistanceKm;
+      const mins = isRoundTrip ? chosen.oneWayDurationMin * 2 : chosen.oneWayDurationMin;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      setCustomDistance(dist);
+      setVerifiedRouteInfo({
+        ...chosen,
+        distanceKm: dist,
+        durationMin: mins,
+        durationText: h > 0 ? `${h}h ${m}m` : `${m} min`
+      });
+      drawRoutesOnMap(alternativeRoutes, idx, '#10b981', handleSelectAlternativeRoute);
+    } else {
+      setPredefinedRouteGeo(chosen);
+      drawRoutesOnMap(alternativeRoutes, idx, '#3b82f6', handleSelectAlternativeRoute);
+    }
+  }, [alternativeRoutes, routeMode, isRoundTrip, drawRoutesOnMap]);
+
+  // Dibujar marcadores del Radar de Ruta (bencineras, descanso, baños, comida, Carabineros, alertas)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (poiMarkersLayerRef.current) {
+      map.removeLayer(poiMarkersLayerRef.current);
+      poiMarkersLayerRef.current = null;
+    }
+
+    if (!radarPois || radarPois.length === 0 || isLibre) return;
+
+    const poiGroup = L.layerGroup();
+    radarPois.forEach((poi) => {
+      if (poi.lat === undefined || poi.lng === undefined) return;
+      const meta = RADAR_CATEGORIES[poi.category] || RADAR_CATEGORIES.ALERT;
+      const emoji = poi.isLiveFleetAlert ? '🚨' : meta.icon;
+      const borderColor = poi.isLiveFleetAlert ? '#f43f5e' : meta.color;
+
+      const icon = L.divIcon({
+        className: 'radar-poi-pin',
+        html: `<div style="width: 28px; height: 28px; border-radius: 50%; background: rgba(15, 23, 42, 0.92); border: 2px solid ${borderColor}; display: flex; align-items: center; justify-content: center; font-size: 14px; box-shadow: 0 3px 10px rgba(0,0,0,0.45);">${emoji}</div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+
+      const marker = L.marker([poi.lat, poi.lng], { icon });
+      marker.bindPopup(`
+        <div style="font-family: system-ui, sans-serif; color: #0f172a; min-width: 170px;">
+          <div style="font-weight: 800; font-size: 13px; margin-bottom: 3px;">${emoji} ${poi.name}</div>
+          <div style="font-size: 11px; color: #475569; margin-bottom: 4px;">${poi.subtitle || ''}</div>
+          <div style="font-size: 11px; font-weight: 700; color: #0284c7;">km ${poi.kmAlongRoute} de la ruta (${poi.distanceFromRouteM}m del eje)</div>
+        </div>
+      `);
+      marker.addTo(poiGroup);
+    });
+
+    poiGroup.addTo(map);
+    poiMarkersLayerRef.current = poiGroup;
+  }, [radarPois, isLibre]);
+
+  // Dibujar ruta seleccionada (obteniendo ruta principal + alternativas OSRM para ahorro TAG/combustible)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    let cancelled = false;
+
+    if (!isCustom && !isLibre && selectedRoute) {
+      // Trazado provisional mientras consulta OSRM
+      if (map) {
+        if (routePolylineRef.current) {
+          map.removeLayer(routePolylineRef.current);
+          routePolylineRef.current = null;
+        }
+        if (altPolylinesLayerRef.current) {
+          map.removeLayer(altPolylinesLayerRef.current);
+          altPolylinesLayerRef.current = null;
+        }
+        routePolylineRef.current = L.polyline([selectedRoute.origin, selectedRoute.dest], {
+          color: '#2563eb',
+          weight: 5,
+          opacity: 0.7,
+          dashArray: '8, 8',
+          lineCap: 'round'
+        }).addTo(map);
+        map.fitBounds(routePolylineRef.current.getBounds(), { padding: [50, 50] });
+      }
+
+      calculateAlternativeRoutes(
+        { lat: selectedRoute.origin[0], lng: selectedRoute.origin[1], name: selectedRoute.name.split('➔')[0]?.trim() || 'Origen' },
+        { lat: selectedRoute.dest[0], lng: selectedRoute.dest[1], name: selectedRoute.name.split('➔')[1]?.trim() || 'Destino' },
+        false
+      )
+        .then((res) => {
+          if (cancelled) return;
+          const list = res?.routes || [];
+          setAlternativeRoutes(list);
+          setSelectedAltIndex(0);
+          setPredefinedRouteGeo(list[0] || null);
+
+          if (list.length > 0) {
+            drawRoutesOnMap(list, 0, '#3b82f6', (pickedIdx) => {
+              setSelectedAltIndex(pickedIdx);
+              setPredefinedRouteGeo(list[pickedIdx]);
+              drawRoutesOnMap(list, pickedIdx, '#3b82f6');
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setAlternativeRoutes([]);
+            setPredefinedRouteGeo(null);
+          }
+        });
+    } else if (isLibre) {
+      setAlternativeRoutes([]);
+      setPredefinedRouteGeo(null);
+      setRadarPois([]);
+      if (map) {
+        if (routePolylineRef.current) { map.removeLayer(routePolylineRef.current); routePolylineRef.current = null; }
+        if (altPolylinesLayerRef.current) { map.removeLayer(altPolylinesLayerRef.current); altPolylinesLayerRef.current = null; }
+        if (customWaypointsLayerRef.current) { map.removeLayer(customWaypointsLayerRef.current); customWaypointsLayerRef.current = null; }
+      }
+    } else if (isCustom) {
+      setPredefinedRouteGeo(null);
+      if (!verifiedRouteInfo) {
+        setAlternativeRoutes([]);
+        setRadarPois([]);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRoute, isCustom, isLibre, drawRoutesOnMap]);
 
   // Dibujar rastro telemetría en vivo
   useEffect(() => {
@@ -594,16 +795,16 @@ const RutasGPS = () => {
     }
 
     // Regla de Negocio Estricta: Solo se puede despachar y actualizar odómetro si tiene un conductor asignado
-    const assignedDriverName = activeVehicle.propietarioNombre || 
+    const assignedDriverName = activeVehicle.propietarioNombre ||
       (selectedDriverId && selectedDriverId !== 'NONE' ? driversList.find(d => String(d.id) === String(selectedDriverId))?.fullName : null) ||
       (activeShift && activeShift.vehiculoId === activeVehicle.id ? activeShift.conductorNombre : null);
 
     const assignedDriverId = activeVehicle.propietarioId || (selectedDriverId && selectedDriverId !== 'NONE' ? Number(selectedDriverId) : null);
 
     if (!hasAssignedDriver || !assignedDriverName || assignedDriverName === 'Sin asignar') {
-      setToast({ 
-        message: '🚫 Bloqueo de seguridad: No se puede despachar ni actualizar el odómetro de un vehículo sin un conductor asignado responsable.', 
-        type: 'error' 
+      setToast({
+        message: '🚫 Bloqueo de seguridad: No se puede despachar ni actualizar el odómetro de un vehículo sin un conductor asignado responsable.',
+        type: 'error'
       });
       return;
     }
@@ -632,15 +833,15 @@ const RutasGPS = () => {
 
       await api.actualizarVehiculo(activeVehicle.id, updatedPayload);
 
-      setVehicles(prev => prev.map(v => v.id === activeVehicle.id ? { 
-        ...v, 
+      setVehicles(prev => prev.map(v => v.id === activeVehicle.id ? {
+        ...v,
         kilometraje: nuevoOdometro,
         propietarioId: assignedDriverId,
         propietarioNombre: assignedDriverName
       } : v));
 
-      const routeTitle = isLibre 
-        ? 'Trámites Varios / Conducción Libre (GPS Real)' 
+      const routeTitle = isLibre
+        ? 'Trámites Varios / Conducción Libre (GPS Real)'
         : (isCustom ? `${customOrigin} ➔ ${customDest}` : selectedRoute.name);
 
       const newRecord = {
@@ -652,7 +853,8 @@ const RutasGPS = () => {
         ruta: routeTitle,
         distanciaKm: currentDistanceKm,
         odometroNuevo: nuevoOdometro,
-        impacto: predictiveImpact
+        impacto: predictiveImpact,
+        costoEstimado: !isLibre ? tripCostSummary : null
       };
 
       const updatedHistory = [newRecord, ...tripHistory.slice(0, 19)];
@@ -688,52 +890,28 @@ const RutasGPS = () => {
 
     setCalculatingRoute(true);
     try {
-      const result = await calculateDrivingRoute(customOrigin, customDest, isRoundTrip);
-      
+      const { routes: altList, primary: result } = await calculateAlternativeRoutes(customOrigin, customDest, isRoundTrip);
+
+      setAlternativeRoutes(altList || [result]);
+      setSelectedAltIndex(0);
       setCustomDistance(result.distanceKm);
       setVerifiedRouteInfo(result);
 
-      // Dibujar ruta real calle por calle en el mapa Leaflet
-      const map = mapInstanceRef.current;
-      if (map) {
-        if (routePolylineRef.current) {
-          map.removeLayer(routePolylineRef.current);
-        }
-        if (customWaypointsLayerRef.current) {
-          map.removeLayer(customWaypointsLayerRef.current);
-        }
+      drawRoutesOnMap(altList || [result], 0, '#10b981', (pickedIdx) => {
+        const picked = (altList || [result])[pickedIdx];
+        if (!picked) return;
+        setSelectedAltIndex(pickedIdx);
+        setCustomDistance(picked.distanceKm);
+        setVerifiedRouteInfo(picked);
+        drawRoutesOnMap(altList || [result], pickedIdx, '#10b981');
+      });
 
-        routePolylineRef.current = L.polyline(result.coordinates, {
-          color: '#10b981',
-          weight: 6,
-          opacity: 0.9,
-          lineCap: 'round'
-        }).addTo(map);
-
-        const waypointsGroup = L.layerGroup();
-        const startIcon = L.divIcon({
-          className: 'custom-gps-pin',
-          html: `<div style="background: #10b981; color: white; padding: 3px 8px; border-radius: 10px; font-weight: 800; font-size: 11px; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.4); display: flex; align-items: center; gap: 4px; white-space: nowrap;">🟢 Origen</div>`,
-          iconSize: [60, 24],
-          iconAnchor: [30, 12]
-        });
-        const destIcon = L.divIcon({
-          className: 'custom-gps-pin',
-          html: `<div style="background: #ef4444; color: white; padding: 3px 8px; border-radius: 10px; font-weight: 800; font-size: 11px; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.4); display: flex; align-items: center; gap: 4px; white-space: nowrap;">🔴 Destino</div>`,
-          iconSize: [60, 24],
-          iconAnchor: [30, 12]
-        });
-
-        L.marker(result.originCoords, { icon: startIcon }).addTo(waypointsGroup);
-        L.marker(result.destCoords, { icon: destIcon }).addTo(waypointsGroup);
-        waypointsGroup.addTo(map);
-        customWaypointsLayerRef.current = waypointsGroup;
-
-        map.fitBounds(routePolylineRef.current.getBounds(), { padding: [50, 50] });
-      }
+      const altNotice = (altList && altList.length > 1)
+        ? ` Se encontraron ${altList.length} rutas alternativas para comparar ahorro en TAG y combustible.`
+        : '';
 
       setToast({
-        message: `¡Ruta calculada con satélite GPS! ${result.distanceKm} km reales por carretera (${result.durationText}).`,
+        message: `¡Ruta calculada con GPS! ${result.distanceKm} km reales (${result.durationText}).${altNotice}`,
         type: 'success'
       });
     } catch (e) {
@@ -752,9 +930,9 @@ const RutasGPS = () => {
     }
 
     if (activeVehicle.activo === false) {
-      setToast({ 
-        message: `El vehículo ${activeVehicle.patente} se encuentra APAGADO / FUERA DE SERVICIO por el Administrador. No es posible iniciar jornada.`, 
-        type: 'error' 
+      setToast({
+        message: `El vehículo ${activeVehicle.patente} se encuentra APAGADO / FUERA DE SERVICIO por el Administrador. No es posible iniciar jornada.`,
+        type: 'error'
       });
       return;
     }
@@ -783,7 +961,7 @@ const RutasGPS = () => {
           kmInicio: km,
           tipoSalida: isOdometerBroken ? 'REPARTO_DINAMICO_GPS' : 'ESTANDAR',
           observaciones: shiftNotasInicial || (
-            esDespachoAdmin 
+            esDespachoAdmin
               ? `[DESPACHO ADMINISTRATIVO]: Despachado por ${user?.fullName || user?.username} a ${targetDriver.fullName || targetDriver.username}.`
               : (isOdometerBroken ? 'Odómetro físico averiado (cálculo virtual GPS)' : 'Sin observaciones al inicio')
           )
@@ -799,10 +977,10 @@ const RutasGPS = () => {
           propietarioId: targetDriver.id,
           kilometraje: km
         });
-        setVehicles(prev => prev.map(v => v.id === activeVehicle.id ? { 
-          ...v, 
-          propietarioId: targetDriver.id, 
-          propietarioNombre: targetDriver.fullName || targetDriver.username 
+        setVehicles(prev => prev.map(v => v.id === activeVehicle.id ? {
+          ...v,
+          propietarioId: targetDriver.id,
+          propietarioNombre: targetDriver.fullName || targetDriver.username
         } : v));
       } catch (errApi) {
         console.warn("Aviso al sincronizar en backend:", errApi);
@@ -824,7 +1002,7 @@ const RutasGPS = () => {
         velocidadActual: 0,
         combustibleInicial: shiftCombustibleInicial,
         notasInicial: shiftNotasInicial || (
-          esDespachoAdmin 
+          esDespachoAdmin
             ? `[DESPACHO ADMINISTRATIVO]: Despachado por ${user?.fullName || user?.username} a ${targetDriver.fullName || targetDriver.username}.`
             : (isOdometerBroken ? 'Odómetro físico averiado (cálculo virtual GPS)' : 'Sin observaciones al inicio')
         ),
@@ -983,7 +1161,7 @@ const RutasGPS = () => {
       async (pos) => {
         const { latitude, longitude, speed, heading } = pos.coords;
         const currentSpeedKmh = speed ? Math.round(speed * 3.6) : (lastPos ? 45 : 0);
-        
+
         if (lastPos) {
           const deltaKm = calculateHaversineDistanceKm(lastPos.latitude, lastPos.longitude, latitude, longitude);
           if (deltaKm >= 0.008 && deltaKm < 3.0) {
@@ -1110,7 +1288,7 @@ const RutasGPS = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      
+
       {/* Header Corporativo */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
@@ -1229,10 +1407,10 @@ const RutasGPS = () => {
 
       {/* MAPA PRINCIPAL INTERACTIVO CON BARRA DE CALLES Y CAPAS */}
       <div className="glass-card" style={{ padding: '0.75rem', position: 'relative' }}>
-        
+
         {/* Barra superior de control del mapa */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.5rem 0.75rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-          
+
           {/* Selector de Estilo de Mapa */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -1309,17 +1487,17 @@ const RutasGPS = () => {
         </div>
 
         {/* Contenedor del Mapa Leaflet */}
-        <div 
-          ref={mapContainerRef} 
-          style={{ 
-            height: '440px', 
-            width: '100%', 
-            borderRadius: 'var(--radius-md)', 
+        <div
+          ref={mapContainerRef}
+          style={{
+            height: '440px',
+            width: '100%',
+            borderRadius: 'var(--radius-md)',
             overflow: 'hidden',
             border: '1px solid var(--border-color)',
             position: 'relative',
             zIndex: 1
-          }} 
+          }}
         />
 
         {/* Leyenda inferior */}
@@ -1456,6 +1634,21 @@ const RutasGPS = () => {
                     </div>
                   );
                 })}
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                  <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={isRoundTrip}
+                      onChange={(e) => setIsRoundTrip(e.target.checked)}
+                      style={{ cursor: 'pointer' }}
+                    />
+                    <span>🔄 Recorrido de Ida y Vuelta (Combustible y Peajes x2)</span>
+                  </label>
+                  <span style={{ fontSize: '0.7rem', color: isRoundTrip ? 'var(--color-success)' : 'var(--text-muted)', fontWeight: 600 }}>
+                    {isRoundTrip ? 'Ida y Vuelta' : 'Solo Ida'}
+                  </span>
+                </div>
               </div>
             )}
 
@@ -1558,7 +1751,7 @@ const RutasGPS = () => {
                 {/* Tipo de recorrido: Solo Ida o Ida y Vuelta */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                   <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <input 
+                    <input
                       type="checkbox"
                       checked={isRoundTrip}
                       onChange={(e) => {
@@ -1612,11 +1805,11 @@ const RutasGPS = () => {
 
                 {/* Resultado Verificado de Distancia GPS */}
                 {verifiedRouteInfo && (
-                  <div style={{ 
-                    padding: '0.85rem 1rem', 
-                    borderRadius: '8px', 
-                    background: 'rgba(16, 185, 129, 0.08)', 
-                    border: '1px solid rgba(16, 185, 129, 0.3)' 
+                  <div style={{
+                    padding: '0.85rem 1rem',
+                    borderRadius: '8px',
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.3)'
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                       <span style={{ color: '#10b981', fontWeight: 700, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -1805,7 +1998,7 @@ const RutasGPS = () => {
               </div>
 
               {predictiveImpact && (
-                <div 
+                <div
                   style={{
                     padding: '1rem 1.25rem',
                     borderRadius: '10px',
@@ -1814,7 +2007,7 @@ const RutasGPS = () => {
                     display: 'flex',
                     alignItems: 'flex-start',
                     gap: '0.85rem',
-                    marginBottom: '1.5rem'
+                    marginBottom: '1.25rem'
                   }}
                 >
                   <AlertTriangle size={24} color={predictiveImpact.urgencia === 'CRITICA' ? '#ef4444' : '#f59e0b'} style={{ flexShrink: 0, marginTop: '2px' }} />
@@ -1828,10 +2021,52 @@ const RutasGPS = () => {
                   </div>
                 </div>
               )}
+
+              {!isLibre && (
+                <RouteCostBreakdown
+                  vehicle={activeVehicle}
+                  distanceKm={currentDistanceKm}
+                  drivingMinutes={
+                    isCustom
+                      ? (verifiedRouteInfo?.oneWayDurationMin
+                        ? verifiedRouteInfo.oneWayDurationMin * (isRoundTrip ? 2 : 1)
+                        : 0)
+                      : (predefinedRouteGeo?.oneWayDurationMin
+                        ? predefinedRouteGeo.oneWayDurationMin * (isRoundTrip ? 2 : 1)
+                        : 0)
+                  }
+                  avgSpeedKmh={
+                    isCustom
+                      ? (verifiedRouteInfo?.avgSpeedKmh || 45)
+                      : (predefinedRouteGeo?.avgSpeedKmh || 72)
+                  }
+                  coordinates={
+                    isCustom
+                      ? (verifiedRouteInfo?.coordinates || [])
+                      : (predefinedRouteGeo?.coordinates || [])
+                  }
+                  originCoords={
+                    isCustom
+                      ? (verifiedRouteInfo?.originCoords || null)
+                      : (selectedRoute?.origin || null)
+                  }
+                  routeViaHint={
+                    isCustom
+                      ? (verifiedRouteInfo?.summary || '')
+                      : (selectedRoute?.via || '')
+                  }
+                  isRoundTrip={isRoundTrip}
+                  alternativeRoutes={alternativeRoutes}
+                  selectedAltIndex={selectedAltIndex}
+                  onSelectAltIndex={handleSelectAlternativeRoute}
+                  onCostSummaryChange={setTripCostSummary}
+                  onNotify={setToast}
+                />
+              )}
             </div>
 
             {!hasAssignedDriver && activeVehicle && (
-              <div 
+              <div
                 style={{
                   padding: '0.85rem 1rem',
                   borderRadius: '10px',
@@ -1866,13 +2101,49 @@ const RutasGPS = () => {
               )}
             </button>
           </div>
+
+          {/* Radar de Servicios y Alertas en Ruta (Ancho completo bajo el despacho) */}
+          {!isLibre && (
+            <div style={{ gridColumn: '1 / -1' }}>
+              <RouteRadarPanel
+                coordinates={
+                  isCustom
+                    ? (verifiedRouteInfo?.coordinates || [])
+                    : (predefinedRouteGeo?.coordinates || [])
+                }
+                destCoords={
+                  isCustom
+                    ? (verifiedRouteInfo?.destCoords || null)
+                    : (selectedRoute?.dest || null)
+                }
+                routeDistanceKm={
+                  isCustom
+                    ? (verifiedRouteInfo?.oneWayDistanceKm || currentDistanceKm)
+                    : (predefinedRouteGeo?.oneWayDistanceKm || selectedRoute?.distanceKm || 0)
+                }
+                reporterName={user?.fullName || user?.username || 'Conductor'}
+                onVisiblePoisChange={setRadarPois}
+                onFocusPoi={(poi) => {
+                  const map = mapInstanceRef.current;
+                  if (map && poi?.lat !== undefined && poi?.lng !== undefined) {
+                    map.flyTo([poi.lat, poi.lng], 15, { animate: true, duration: 0.9 });
+                    setToast({
+                      message: `📍 Enfocando ${poi.name} (km ${poi.kmAlongRoute} de la ruta).`,
+                      type: 'info'
+                    });
+                  }
+                }}
+                onNotify={setToast}
+              />
+            </div>
+          )}
         </div>
       )}
 
       {/* PESTAÑA 2: TELEMETRÍA EN VIVO */}
       {activeTab === 'EN_VIVO' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '1.5rem' }} className="responsive-grid">
-          
+
           {/* HUD de Telemetría */}
           <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1886,8 +2157,8 @@ const RutasGPS = () => {
               </span>
             </div>
 
-            <div 
-              style={{ 
+            <div
+              style={{
                 background: 'radial-gradient(circle at center, rgba(56, 189, 248, 0.12) 0%, rgba(15, 23, 42, 0.6) 80%)',
                 border: '1px solid rgba(56, 189, 248, 0.25)',
                 borderRadius: '16px',
@@ -2021,12 +2292,12 @@ const RutasGPS = () => {
       {/* PESTAÑA 3: BITÁCORA DE JORNADA (INICIO Y CIERRE DE TURNO) */}
       {activeTab === 'JORNADA' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          
+
           <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: '1.5rem' }} className="responsive-grid">
-            
+
             {/* Formulario de Inicio o Cierre de Jornada */}
             <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              
+
               {!activeShift ? (
                 /* ESTADO 1: INICIAR JORNADA */
                 <>
@@ -2100,9 +2371,9 @@ const RutasGPS = () => {
                           </span>
                         </div>
                       </div>
-                      <input 
-                        type="checkbox" 
-                        checked={isOdometerBroken} 
+                      <input
+                        type="checkbox"
+                        checked={isOdometerBroken}
                         onChange={(e) => setIsOdometerBroken(e.target.checked)}
                         style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary)' }}
                       />
@@ -2250,7 +2521,7 @@ const RutasGPS = () => {
 
                   {/* Formulario de Cierre */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    
+
                     {/* Asistente Odómetro Virtual para tablero pegado o cálculo GPS de reparto */}
                     {(activeShift.odometroAveriado || isOdometerBroken || activeShift.kmGpsAcumulados > 0) && (
                       <div style={{ padding: '0.85rem 1rem', background: 'rgba(245, 158, 11, 0.1)', borderRadius: '10px', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
@@ -2259,7 +2530,7 @@ const RutasGPS = () => {
                           <span>Asistente de Odómetro Virtual por Satélite</span>
                         </div>
                         <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '8px' }}>
-                          {activeShift.kmGpsAcumulados > 0 
+                          {activeShift.kmGpsAcumulados > 0
                             ? `El GPS del vehículo acumuló +${activeShift.kmGpsAcumulados.toFixed(2)} km en reparto. Puedes aplicarlo directamente:`
                             : 'Como el odómetro físico no avanza o no fue anotado, pulsa una opción para sumar los kilómetros calculados:'}
                         </span>
@@ -2451,8 +2722,8 @@ const RutasGPS = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
               <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <FileText size={18} color="var(--primary)" />
-                {user?.role === 'CONDUCTOR' 
-                  ? 'Mi Libro de Ruta y Bitácora Personal de Conducción' 
+                {user?.role === 'CONDUCTOR'
+                  ? 'Mi Libro de Ruta y Bitácora Personal de Conducción'
                   : 'Libro de Ruta y Bitácora de Turnos Auditados (Flota)'}
               </h3>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -2536,7 +2807,7 @@ const RutasGPS = () => {
       {/* PESTAÑA 4: CONEXIÓN DISPOSITIVOS GPS FÍSICOS & API KEY */}
       {activeTab === 'HARDWARE' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }} className="responsive-grid">
-          
+
           <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Key size={18} color="#38bdf8" />
@@ -2568,8 +2839,8 @@ const RutasGPS = () => {
                   style={{ flex: 1, fontSize: '0.85rem' }}
                   onChange={(e) => localStorage.setItem('custom_maps_api_key', e.target.value)}
                 />
-                <button 
-                  className="btn btn-secondary" 
+                <button
+                  className="btn btn-secondary"
                   style={{ fontSize: '0.8rem', padding: '0 12px' }}
                   onClick={() => setToast({ message: 'Clave guardada localmente.', type: 'success' })}
                 >
