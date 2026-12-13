@@ -1,16 +1,56 @@
-# React + Vite
+# Mantención Vehículos Pro — Frontend Web & Móvil (React + Capacitor)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicación cliente multiplataforma (**Web PWA**, **Android APK** e **iOS / iPadOS**) del sistema **Mantención Vehículos Pro**.
 
-Currently, two official plugins are available:
+> Para la documentación completa de arquitectura, backend Spring Boot, endpoints REST, despliegue en Google Cloud Run y estrategia de costo cero, consulta el [README principal del repositorio](../README.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## URLs de Producción
+* **Web:** https://mantenimiento-vehiculos-pro.web.app
+* **APK Release Android:** https://mantenimiento-vehiculos-pro.web.app/app-release.apk
+* **API Backend:** `https://vehiculospro-api-88453754134.us-east4.run.app`
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the Oxlint configuration
+## Scripts Principales
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```bash
+# Desarrollo local (http://localhost:5173)
+npm run dev
+
+# Linter (Oxlint)
+npm run lint
+
+# Build de producción (dist/)
+npm run build
+
+# Sincronizar plataformas móviles (Android e iOS)
+npx cap sync
+```
+
+### Compilar Release Android e Instalar por ADB
+```bash
+npm run build
+npx cap sync android
+rm -f android/app/src/main/assets/public/*.apk
+cd android && ./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+### Publicar Web en Firebase Hosting
+```bash
+npm run build
+firebase deploy --only hosting --project mantenimiento-vehiculos-pro
+```
+
+---
+
+## Servicios Clave en `src/services/`
+* `api.js`: Cliente REST autenticado con JWT hacia Google Cloud Run (con soporte de URL personalizada).
+* `routingService.js`: Geocodificación Chile (**Nominatim**) y rutas principales + alternativas (**OSRM**, incluyendo opción *Sin Autopistas*).
+* `tripCostService.js`: Motor 100% gratuito de costos de desplazamiento (pórticos **TAG/Peajes Chile**, consumo por marca/modelo/año con **Consumo Vehicular Chile + EPA**, precios **CNE Bencina en Línea** y calculadora de **Hora Hombre / pago al conductor**).
+* `routeRadarService.js`: Radar de servicios y alertas en ruta (**OpenStreetMap Overpass API** + alertas colaborativas de flota + enlace **Waze Live**).
+* `documentParser.js`: Escaneo OCR local (`tesseract.js` + `pdfjs-dist`) para Padrón, PRT, SOAP y Permiso de Circulación.
+* `aiCopilotService.js`: Copiloto mecánico IA (motor empírico local gratuito + integración opcional con Gemini).
+* `firebase.js`: Registro de notificaciones push (FCM).

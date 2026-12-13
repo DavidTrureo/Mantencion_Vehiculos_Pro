@@ -1,107 +1,146 @@
 # Mantención Vehículos Pro 🚗💨
-> **Plataforma Empresarial y Móvil para la Gestión Integral de Flotas, Mantenimientos y Turnos de Conducción**
+> **Plataforma Web y Móvil (Android / iOS) para la Gestión Integral de Flotas, Documentación Legal Chilena con OCR, Mantenimientos, Turnos GPS, Costos Reales de Viaje (TAG + Combustible + Hora Hombre) y Copiloto IA**
 
 ![React](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite%208-blue?logo=react)
-![Spring Boot](https://img.shields.io/badge/Backend-Spring%20Boot%203.5%20%28Java%2017%29-green?logo=springboot)
-![Google Cloud Run](https://img.shields.io/badge/Cloud-Google%20Cloud%20Run-blue?logo=googlecloud)
+![Spring Boot](https://img.shields.io/badge/Backend-Spring%20Boot%203.5.6%20%28Java%2017%29-green?logo=springboot)
+![Google Cloud Run](https://img.shields.io/badge/Cloud-Google%20Cloud%20Run%20%28us--east4%29-blue?logo=googlecloud)
 ![Neon PostgreSQL](https://img.shields.io/badge/Database-Neon%20Serverless%20Postgres-00E599?logo=postgresql)
-![Firebase](https://img.shields.io/badge/Storage%20%26%20Hosting-Firebase-orange?logo=firebase)
-![Capacitor](https://img.shields.io/badge/Mobile-Capacitor%208%20%28Android%29-119EFF?logo=capacitor)
+![Firebase](https://img.shields.io/badge/Hosting%20%26%20Storage-Firebase-orange?logo=firebase)
+![Capacitor](https://img.shields.io/badge/Mobile-Capacitor%208%20%28Android%20%2B%20iOS%29-119EFF?logo=capacitor)
+![Costo](https://img.shields.io/badge/Operaci%C3%B3n-Arquitectura%20Costo%20%240-10B981)
+
+---
+
+## 🌐 Accesos de Producción
+
+| Plataforma | URL / Ubicación |
+| :--- | :--- |
+| **Aplicación Web (PWA / SPA)** | https://mantenimiento-vehiculos-pro.web.app |
+| **URL Alternativa Firebase** | https://mantenimiento-vehiculos-pro.firebaseapp.com |
+| **Descarga Directa APK Android (Release)** | https://mantenimiento-vehiculos-pro.web.app/app-release.apk |
+| **API Backend (Google Cloud Run)** | `https://vehiculospro-api-88453754134.us-east4.run.app` |
 
 ---
 
 ## 🌟 Visión del Proyecto
 
-**Mantención Vehículos Pro** es una solución tecnológica completa diseñada para la administración, supervisión y control operativo de flotas vehiculares y conductores. Permite digitalizar el ciclo de vida completo de cada automóvil: desde el escaneo QR físico en terreno y la apertura de turnos de jornada por parte de los conductores, hasta el reporte de incidentes fotográficos, registro de mantenciones preventivas/correctivas y diagnósticos predictivos asistidos por Inteligencia Artificial.
+**Mantención Vehículos Pro** es una solución completa diseñada para la administración, control operativo y financiero de flotas vehiculares en Chile. Digitaliza el ciclo de vida completo de cada vehículo:
 
-Toda la infraestructura opera de forma **100% nativa en la nube**, permitiendo que tanto la versión Web de escritorio como la App móvil Android funcionen en tiempo real de manera sincronizada sin depender de servidores locales.
+* **En terreno:** Escaneo de códigos QR en parabrisas, apertura/cierre de turnos de jornada con validación de odómetro, rastreo GPS satelital y reporte fotográfico de incidentes.
+* **Control legal y documental (Chile):** Gestión de **Padrón (Registro Civil), Revisión Técnica (PRT), SOAP y Permiso de Circulación** con escaneo **OCR automático** en el dispositivo, compresión de imágenes y alertas automáticas de vencimiento por correo y notificaciones push.
+* **Costos reales de desplazamiento (100% gratuito):** Cálculo de rutas punto a punto y rutas alternativas para ahorro en **TAG/peajes**, consumo real por **marca, modelo y año**, precio de combustible en tiempo real (**CNE Bencina en Línea**), **pago al conductor / Hora Hombre (HH)** y **Radar de servicios y alertas en ruta**.
+* **Mantenimiento predictivo e IA:** Historial preventivo/correctivo, gráficos de costos, exportación a **PDF / Excel / CSV** y **Copiloto Mecánico IA** especializado por marca, modelo y kilometraje.
 
 ---
 
 ## 🏗️ Arquitectura de la Solución
 
 ```text
-               ┌────────────────────────────────────────────────────────┐
-               │                    CLIENTES FINALES                    │
-               │  [ Web SPA (Firebase Hosting) ]  [ App Android (APK) ] │
-               └──────────────────────────┬─────────────────────────────┘
-                                          │ HTTPS / REST API / JWT
-                                          ▼
-               ┌────────────────────────────────────────────────────────┐
-               │             BACKEND EN GOOGLE CLOUD RUN                │
-               │   Spring Boot 3.5 (Java 17) en Contenedor Docker       │
-               │   • Rate Limiting Filter (Protección Anti-DDoS)        │
-               │   • Spring Security + Stateless JWT                    │
-               │   • CORS Global & Headers de Seguridad Estrictos       │
-               └──────────────┬──────────────────────────┬──────────────┘
-                              │                          │
-                 Credenciales │                          │ Pooler JDBC SSL
-               Secret Manager ▼                          ▼ (prepareThreshold=0)
-          ┌───────────────────────┐            ┌────────────────────────┐
-          │   FIREBASE STORAGE    │            │    NEON POSTGRESQL     │
-          │ Documentos, SOAP, RT  │            │  Base de Datos Serverless│
-          │ y Fotos de Incidentes │            │  en Nube AWS (us-east-2) │
-          └───────────────────────┘            └────────────────────────┘
+               ┌──────────────────────────────────────────────────────────────┐
+               │                      CLIENTES FINALES                        │
+               │  [ Web PWA (Firebase) ]  [ Android APK ]  [ iOS / iPadOS ]   │
+               │   • Rutas OSRM + Nominatim + Radar Overpass OSM (Gratis)     │
+               │   • Motor TAG/Peajes Chile + EPA + CNE + Hora Hombre (Local) │
+               │   • OCR Local (Tesseract.js + PDF.js) + Compresión Imágenes  │
+               └─────────────────────────────┬────────────────────────────────┘
+                                             │ HTTPS / REST API / JWT
+                                             ▼
+               ┌──────────────────────────────────────────────────────────────┐
+               │               BACKEND EN GOOGLE CLOUD RUN                    │
+               │    Spring Boot 3.5.6 (Java 17) · us-east4 (Tier 1)           │
+               │    • Escala a 0 en reposo (minScale=0, maxScale=3, 1Gi)      │
+               │    • Spring Security + Stateless JWT + BCrypt                │
+               │    • Rate Limiting Filter (Anti-fuerza bruta HTTP 429)       │
+               │    • Scheduler Diario de Alertas de Vencimientos + Email     │
+               └──────────────┬──────────────────────────────┬────────────────┘
+                              │                              │
+                 Firebase     │                              │ JDBC SSL
+                 Admin SDK    ▼                              ▼ (Pooler)
+          ┌─────────────────────────┐          ┌──────────────────────────────┐
+          │   FIREBASE CLOUD        │          │      NEON POSTGRESQL         │
+          │ • Hosting (CDN + SSL)   │          │  Serverless Postgres (AWS)   │
+          │ • Cloud Storage (Fotos) │          │  7 tablas · Auto-suspend 5m  │
+          │ • Cloud Messaging (FCM) │          │  Plan Free ($0/mes)          │
+          └─────────────────────────┘          └──────────────────────────────┘
 ```
 
 ---
 
-## 🚀 Pila Tecnológica (Stack Definitivo)
+## 🚀 Pila Tecnológica (Stack Actualizado)
 
-### 💻 Frontend Web & Móvil (Multiplataforma)
-* **Framework:** [React 19](https://react.dev/) + [Vite 8](https://vitejs.dev/) (Compilación ultrarrápida).
-* **Entorno Nativo Móvil:** [Capacitor 8](https://capacitorjs.com/) para empaquetado nativo en Android (APK Release).
-* **Escaneo QR en Terreno:** Integración con `@capacitor/camera` y librerías de visión artificial `html5-qrcode` y `jsQR` para reconocimiento instantáneo de patentes y vehículos.
-* **Mapas y Geolocalización:** [Leaflet](https://leafletjs.com/) y OpenStreetMap para cálculo de rutas y localización de talleres mecánicos.
-* **Diseño y Estilo:** CSS moderno con paletas oscuras premium, efectos Glassmorphism, micro-animaciones e interfaz 100% responsive para teléfonos y pantallas panorámicas.
+### 💻 Frontend Web & Móvil Multiplataforma (`MantenimientoVehiculosPro_React`)
+* **Framework:** [React 19](https://react.dev/) + [Vite 8](https://vitejs.dev/) + React Router 7 + Lucide React.
+* **Empaquetado Nativo Móvil:** [Capacitor 8](https://capacitorjs.com/) con soporte completo para **Android** (`@capacitor/android`, APK Release) e **iOS / iPadOS** (`@capacitor/ios`, proyecto Xcode con Swift Package Manager), además de `@capacitor/filesystem` y `@capacitor/share`.
+* **Visión Artificial, QR y OCR en Dispositivo:**
+  * Lectura y generación de códigos QR: `html5-qrcode`, `jsqr`, `qrcode`.
+  * Escaneo OCR local de documentos legales chilenos (imágenes y PDFs): `tesseract.js` y `pdfjs-dist`.
+* **Mapas, Rutas y APIs Gratuitas:**
+  * [Leaflet](https://leafletjs.com/) (capas Google Streets, OpenStreetMap, Satélite Híbrido y Modo Oscuro).
+  * **OSRM** (ruteo real y rutas alternativas), **Nominatim** (geocodificación Chile) y **Overpass API** (servicios y alertas en ruta).
+  * **EPA FuelEconomy.gov** (rendimiento por año/marca/modelo) + **CNE Bencina en Línea v4** (precios de combustible en tiempo real en Chile).
+* **Reportes y Exportación:** `jspdf`, `jspdf-autotable` y `xlsx` (Excel).
 
-### ⚙️ Backend API REST
+### ⚙️ Backend API REST (`vehiculospro-api`)
 * **Framework:** [Spring Boot 3.5.6](https://spring.io/projects/spring-boot) sobre **Java 17 LTS**.
-* **Seguridad y Cifrado:**
-  * **JWT (JSON Web Tokens):** Sesiones sin estado (Stateless) con expiración configurable.
-  * **BCrypt Password Encoder:** Encriptación criptográfica unidireccional de contraseñas.
-  * **Rate Limiting Filter:** Bloqueo automático por IP ante intentos excesivos de acceso o ataques de fuerza bruta (HTTP 429 Too Many Requests).
-  * **Headers de Protección:** HSTS (HTTP Strict Transport Security), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
-* **Persistencia y ORM:** Spring Data JPA con Hibernate optimizado para PostgreSQL.
-
-### ☁️ Servicios Cloud e Infraestructura
-* **Servidor de Aplicaciones:** **Google Cloud Run** (`us-east4`), con autoescalado elástico a cero instancias para optimizar recursos ($0 costo en reposo).
-* **Base de Datos Relacional:** **Neon Serverless PostgreSQL** con PgBouncer Connection Pooler y conexión segura TLS/SSL obligatoria.
-* **Almacenamiento de Archivos:** **Firebase Cloud Storage** (`mantenimiento-vehiculos-pro.firebasestorage.app`) con reglas de acceso que permiten escritura únicamente a través de la API autenticada.
-* **Gestión de Secretos:** **Google Cloud Secret Manager** para inyectar llaves maestras en tiempo de ejecución sin exponerlas en el código fuente.
-* **CDN y Hosting Web:** **Firebase Hosting** con certificados SSL automáticos y distribución global.
+* **Persistencia:** Spring Data JPA / Hibernate con driver PostgreSQL (producción Neon y Docker local) y soporte MySQL.
+* **Seguridad:**
+  * Autenticación **JWT Stateless** (`jjwt 0.11.5`) + contraseñas con **BCrypt**.
+  * **Rate Limiting Filter** por IP contra fuerza bruta.
+  * Control de acceso por roles (`ADMIN`, `MECANICO`, `CONDUCTOR`).
+  * Headers de seguridad estrictos en Firebase Hosting (`HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
+* **Servicios Integrados:** Firebase Admin SDK 9.2 (Storage + FCM Push), Spring Boot Mail (alertas de vencimientos legales), NHTSA API (catálogo de marcas y modelos) y exportación CSV.
 
 ---
 
-## 📱 Funcionalidades del Sistema
+## 📱 Módulos y Funcionalidades Principales
 
-1. **Gestión de Flota Vehicular:**
-   * Registro completo de vehículos (Patente, Marca, Modelo, Año, Odómetro actual, Tipo de Combustible, Transmisión).
-   * Generación y descarga automática de **códigos QR únicos** por vehículo para impresión y fijación en el parabrisas.
-   * Gestión de documentos reglamentarios (SOAP, Revisión Técnica) con visor y almacenamiento en Firebase Storage.
+1. **Dashboard Gerencial y Financiero (`Dashboard.jsx`, `CostosPreventivoCorrectivoChart.jsx`):**
+   * KPIs en tiempo real de flota operativa, alertas documentales, incidentes abiertos y turnos activos.
+   * Gráfico comparativo de **costos de mantención Preventiva vs. Correctiva** por período.
+   * Exportación de reportes en **PDF, Excel (`.xlsx`) y CSV**.
 
-2. **Control de Turnos de Jornada (Conductores):**
-   * Inicio de turno mediante escaneo del código QR del vehículo.
-   * Registro de odómetro de salida y odómetro de llegada con validación de kilometraje positivo.
-   * Prevención de asignaciones duplicadas (un vehículo no puede ser tomado si ya tiene un turno abierto por otro conductor).
-   * Registro de combustible cargado, estado de limpieza y cierre administrativo por supervisores.
+2. **Gestión de Flota y Documentación Legal Chilena con OCR (`Vehiculos.jsx`, `DocumentosVehiculoSection.jsx`, `documentParser.js`):**
+   * Ficha técnica completa (patente, marca/modelo NHTSA, año, odómetro, propietario/conductor asignado, estado activo/fuera de servicio).
+   * Generación e impresión de **códigos QR reglamentarios** por vehículo.
+   * Control de **Padrón (Registro Civil), Revisión Técnica (PRT), SOAP y Permiso de Circulación** con lectura automática por **OCR** (fotos y PDFs), compresión automática de imágenes (`imageOptimizer.js`), visor con zoom (`DocumentModal.jsx`) y semáforo de vencimientos.
 
-3. **Reporte y Seguimiento de Incidentes:**
-   * Notificación inmediata de fallas mecánicas, accidentes o alertas de tablero.
-   * Adjunto de fotografías de evidencia desde la cámara del teléfono.
-   * Flujo de resolución de incidentes con registro de técnico responsable y fecha de solución.
+3. **Rutas GPS, Costos Reales de Desplazamiento y Radar en Ruta (`RutasGPS.jsx`, `RouteCostBreakdown.jsx`, `RouteRadarPanel.jsx`):**
+   * **Despacho predictivo de odómetro:** Valida si el viaje sobrepasa próximos umbrales de mantenimiento (aceite/frenos) y exige conductor asignado por trazabilidad.
+   * **Rutas Predefinidas, Punto a Punto y Conducción Libre GPS:** Soporte para recorridos de **Solo Ida** o **Ida y Vuelta (×2)** con trazado real OSRM.
+   * **Rutas Alternativas para Ahorro:** Compara hasta 3 alternativas (incluyendo ruta **Sin Autopistas** `exclude=motorway`) destacando automáticamente *⚡ Más Rápida*, *💰 Más Económica*, *🛣️ Ahorro TAG* y *⛽ Menor Combustible*.
+   * **Motor Geoespacial Gratuito de TAG y Peajes en Chile (`tripCostService.js`):** Detecta pórticos TAG urbanos de Santiago (*Autopista Central, Costanera Norte, Vespucio Norte/Sur, AVO I, Túnel San Cristóbal*) y peajes interurbanos (*Rutas 68, 78, 5 Sur/Norte, Los Libertadores, Nororiente*) con tarifas **Base / Punta / Saturación** y **Categorías 1 a 4**.
+   * **Consumo Real por Marca, Modelo y Año:** Catálogo homologado **Consumo Vehicular Chile (Min. Energía)** + API gratuita **EPA FuelEconomy.gov** + ponderación urbano/carretera según velocidad media OSRM + ajuste guardable por patente.
+   * **Valor del Combustible en Tiempo Real:** Integración opcional gratuita con **CNE Bencina en Línea (`api.cne.cl`)** (muestra estación más económica cercana) + precios referenciales editables en CLP/L (93, 95, 97 y Diésel).
+   * **Pago al Conductor y Hora Hombre (HH):** Calcula la Hora Hombre desde sueldo mensual en Chile, horas mensuales (jornada 42h ≈ 180h/mes), `% costo empresa / leyes sociales`, tiempo de carga/descarga y recargo de **Hora Extra (+50% Art. 32 CT)**, o bien **Bono fijo por viaje** / **Pago por km**.
+   * **Radar de Servicios y Alertas en Ruta (`routeRadarService.js`):** Escanea vía **OpenStreetMap Overpass API** bencineras, zonas de descanso, baños, comida, unidades fijas de Carabineros y plazas de pesaje/radares ordenados por kilómetro, más **Red Colaborativa de Alertas de Flota** (vigencia 2h) y enlace directo a **Waze Live**.
 
-4. **Gestión de Mantenimientos:**
-   * Programación y registro de mantenciones preventivas y correctivas.
-   * Alertas automáticas de mantenciones vencidas o próximas según kilometraje y fechas.
-   * Cálculo de costos acumulados por vehículo y por período.
+4. **Turnos de Jornada y Escaneo QR (`ScanQR.jsx`):**
+   * Apertura y cierre de turnos mediante escaneo QR con validación de odómetro, nivel de combustible y prevención de doble asignación simultánea.
+   * Reporte fotográfico de incidentes mecánicos en terreno con seguimiento hasta resolución.
 
-5. **Copiloto IA (Diagnóstico Predictivo):**
-   * Asistente inteligente integrado con Google Gemini para análisis de síntomas mecánicos, recomendaciones de mantenimiento y optimización de consumo de combustible.
+5. **Mantenimientos Preventivos y Correctivos (`Mantenimientos.jsx`):**
+   * Historial completo, recomendaciones por kilometraje/tipo de servicio, registro de costos, talleres y comprobantes.
 
-6. **Administración de Usuarios y Roles:**
-   * Control de acceso basado en roles: `ADMIN`, `MECANICO` y `CONDUCTOR`.
-   * Habilitación / deshabilitación de usuarios con auditoría de acciones.
+6. **Copiloto Mecánico IA (`CopilotoIA.jsx`, `aiCopilotService.js`):**
+   * Asistente restringido exclusivamente a diagnóstico automotriz adaptado a la marca, modelo y kilometraje exacto del vehículo seleccionado. Funciona con base empírica local gratuita o conectado a Google Gemini con clave propia del usuario.
+
+7. **Usuarios y Roles (`Usuarios.jsx`):**
+   * Administración de perfiles **`ADMIN`**, **`MECANICO`** y **`CONDUCTOR`**, estado activo/inactivo, fotos de perfil y registro de tokens FCM para alertas push.
+
+---
+
+## 💰 Arquitectura Optimizada a Costo Cero (\$0/mes)
+
+El proyecto está configurado para operar íntegramente dentro de las capas gratuitas permanentes en uso normal de flota:
+
+| Componente | Servicio | Optimización aplicada |
+| :--- | :--- | :--- |
+| **Web Hosting** | Firebase Hosting | Capa gratuita (10 GB almacenamiento / 10 GiB transferencia al mes). |
+| **API Backend** | Google Cloud Run (`us-east4`, Tier 1) | `min-instances=0` (escala a cero en reposo), `max-instances=3`, CPU solo durante solicitudes (*Always Free*: 2M requests, 180k vCPU-s, 360k GiB-s, 1 GB salida/mes). |
+| **Imágenes Docker** | Artifact Registry (`us-east4`) | Política automática de limpieza activa: conserva solo las **2 versiones más recientes** y borra las antiguas tras 24h (siempre `< 500 MB` gratis). |
+| **Base de Datos** | Neon Serverless PostgreSQL | Plan Free (1 GB, 100 CU-h/mes, auto-suspensión tras 5 min sin uso; pausa sin cobrar). |
+| **Rutas, TAG, Combustible y Radar** | OSRM, Nominatim, Overpass, EPA, CNE + Motor local | **100% gratuito** en el cliente (`$0` APIs externas y `$0` tráfico extra en Cloud Run/Neon). |
+| **Control de Gasto** | Cloud Billing Budgets | Alerta mensual configurada en **\$1.000 CLP** para `mantenimiento-vehiculos-pro` (avisos por correo al 50%, 90% y 100%). |
 
 ---
 
@@ -110,31 +149,54 @@ Toda la infraestructura opera de forma **100% nativa en la nube**, permitiendo q
 ```text
 Mantencion_Vehiculos_Pro/
 │
-├── MantenimientoVehiculosPro_React/    # Frontend Web SPA y Proyecto Móvil Capacitor
-│   ├── android/                        # Proyecto nativo Android Studio (Gradle, Manifest)
+├── MantenimientoVehiculosPro_React/       # Frontend Web (PWA) + Apps Móviles (Android / iOS)
+│   ├── android/                           # Proyecto nativo Android (Gradle, Release APK)
+│   ├── ios/                               # Proyecto nativo iOS / iPadOS (Xcode + SPM)
+│   ├── public/                            # Assets públicos, manifest.json, Service Workers, APK Release
 │   ├── src/
-│   │   ├── components/                 # Componentes UI reutilizables (Modales, Navbar, Toast)
-│   │   ├── context/                    # Contextos globales de React (AuthContext)
-│   │   ├── services/                   # Clientes de API REST, Firebase y servicios de mapas
-│   │   └── views/                      # Vistas (Dashboard, Vehículos, Turnos, Mantenimientos, QR)
-│   ├── firebase.json                   # Reglas de Firebase Hosting y Proxy
-│   └── package.json                    # Dependencias y scripts de Node.js
+│   │   ├── components/
+│   │   │   ├── CostosPreventivoCorrectivoChart.jsx
+│   │   │   ├── DocumentModal.jsx
+│   │   │   ├── DocumentosVehiculoSection.jsx
+│   │   │   ├── ErrorBoundary.jsx
+│   │   │   ├── Layout.jsx
+│   │   │   ├── RouteCostBreakdown.jsx     # Costos totales: Combustible + TAG/Peajes + Hora Hombre + Alternativas
+│   │   │   ├── RouteRadarPanel.jsx        # Radar de servicios en ruta + Alertas de flota + Waze Live
+│   │   │   ├── Sidebar.jsx
+│   │   │   └── Toast.jsx
+│   │   ├── context/AuthContext.jsx
+│   │   ├── services/
+│   │   │   ├── aiCopilotService.js        # Copiloto mecánico IA (Local + Gemini opcional)
+│   │   │   ├── api.js                     # Cliente HTTP hacia Cloud Run / local
+│   │   │   ├── documentParser.js          # Motor OCR para documentos legales chilenos
+│   │   │   ├── firebase.js                # Configuración FCM Push
+│   │   │   ├── routeRadarService.js       # Overpass OSM API + Alertas colaborativas de flota
+│   │   │   ├── routingService.js          # Nominatim + OSRM (rutas principales y alternativas)
+│   │   │   └── tripCostService.js         # Consumo (Chile/EPA), CNE, TAG/Peajes MOP y Hora Hombre
+│   │   ├── utils/imageOptimizer.js        # Compresión inteligente de fotografías
+│   │   └── views/                         # Login, Dashboard, Vehiculos, Mantenimientos, RutasGPS, ScanQR, CopilotoIA, Usuarios
+│   ├── capacitor.config.json
+│   ├── firebase.json
+│   ├── storage.rules
+│   └── package.json
 │
-├── vehiculospro-api/                   # Backend API REST Spring Boot
+├── vehiculospro-api/                      # Backend API REST (Spring Boot 3.5.6 · Java 17)
 │   ├── src/main/java/com/mantenimiento/vehiculospro_api/
-│   │   ├── config/                     # Seguridad, JWT, CORS, RateLimiting y Firebase
-│   │   ├── controller/                 # Controladores REST (/vehiculos, /api/auth, /api/turnos...)
-│   │   ├── dto/                        # Data Transfer Objects para validación de entradas
-│   │   ├── exception/                  # Manejo global centralizado de excepciones (HTTP 4xx / 5xx)
-│   │   ├── mapper/                     # Mapeadores DTO <-> Entidad
-│   │   ├── model/                      # Entidades JPA (Vehículo, Usuario, Mantenimiento, Incidente...)
-│   │   ├── repository/                 # Repositorios Spring Data JPA
-│   │   └── service/                    # Lógica de negocio transaccional
-│   ├── Dockerfile                      # Empaquetado multi-etapa optimizado para Cloud Run
-│   └── pom.xml                         # Dependencias Maven y configuración del proyecto
+│   │   ├── config/                        # SecurityConfig, JwtUtil, JwtAuthenticationFilter, RateLimitingFilter, FirebaseConfig, WebConfig
+│   │   ├── controller/                    # 10 controladores REST (Auth, Vehiculo, Mantenimiento, TurnoJornada, Incidente, Usuario, FileUpload, Export, Alerta, Recomendacion)
+│   │   ├── dto/                           # DTOs de entrada/salida y NHTSA
+│   │   ├── exception/                     # Manejo global centralizado de errores
+│   │   ├── mapper/                        # Mapeadores Entidad <-> DTO
+│   │   ├── model/                         # 7 entidades JPA + UserRole
+│   │   ├── repository/                    # Repositorios Spring Data JPA
+│   │   └── service/                       # Lógica de negocio, Scheduler de vencimientos, Email y Firebase
+│   ├── Dockerfile                         # Imagen multi-etapa optimizada para Cloud Run
+│   └── pom.xml
 │
-├── render.yaml                         # Descriptor Blueprint para despliegue alternativo
-└── README.md                           # Documentación principal del proyecto
+├── docker-compose.yml                     # Levantamiento local (PostgreSQL 16 + Backend Spring Boot)
+├── .env.example                           # Plantilla de variables de entorno
+├── render.yaml                            # Blueprint alternativo de despliegue
+└── README.md                              # Documentación principal del repositorio
 ```
 
 ---
@@ -142,62 +204,71 @@ Mantencion_Vehiculos_Pro/
 ## 🛠️ Guía de Ejecución Local
 
 ### Prerrequisitos
-* **Java:** JDK 17 o superior.
-* **Node.js:** Versión 18 o superior con `npm`.
-* **Android SDK:** (Opcional, solo si se desea compilar el APK localmente).
+* **Java:** JDK 17 o superior (o **Docker** para levantar Backend + PostgreSQL en 1 comando).
+* **Node.js:** Versión 20 o superior con `npm`.
+* **Android Studio / SDK** *(opcional, para compilar APK)* y **Xcode** en macOS *(opcional, para iOS/iPadOS)*.
 
----
+### Opción A — Backend + Base de Datos Local con Docker Compose (Recomendado)
+```bash
+cp .env.example .env
+docker compose up --build
+```
+El backend quedará disponible en `http://localhost:8080` (`GET /api/auth/health`).
 
-### 1. Iniciar el Backend (Spring Boot)
-
+### Opción B — Backend Spring Boot Manual
 ```bash
 cd vehiculospro-api
-
-# Compilar y ejecutar la aplicación
 ./mvnw spring-boot:run
 ```
-El backend iniciará en `http://localhost:8080`.
-Endpoint de verificación: `http://localhost:8080/api/auth/health`.
 
----
-
-### 2. Iniciar el Frontend Web (React + Vite)
-
+### Iniciar el Frontend Web (React + Vite)
 ```bash
 cd MantenimientoVehiculosPro_React
-
-# Instalar dependencias
 npm install
-
-# Iniciar servidor de desarrollo con Hot Reload
 npm run dev
 ```
 La aplicación abrirá en `http://localhost:5173`.
 
 ---
 
-### 3. Compilar la App Móvil Android (APK)
+## 📱 Compilación de Aplicaciones Móviles (Release)
+
+### Android (APK Release)
+> **Importante:** Antes de sincronizar con Capacitor, asegúrate de no dejar archivos `.apk` dentro de `dist/` para evitar empaquetarlos recursivamente dentro del APK.
 
 ```bash
 cd MantenimientoVehiculosPro_React
 
-# Sincronizar los cambios de React hacia el proyecto Android nativo
 npm run build
 npx cap sync android
+rm -f android/app/src/main/assets/public/*.apk
 
-# Compilar APK de lanzamiento (Release)
 cd android
 ./gradlew assembleRelease
 ```
-El archivo ejecutable generado se ubica en:
-`android/app/build/outputs/apk/release/app-release.apk`
+* APK generado: `android/app/build/outputs/apk/release/app-release.apk` (~6,5 MB).
+* Instalación directa en teléfono conectado por USB o ADB inalámbrico:
+  ```bash
+  adb install -r android/app/build/outputs/apk/release/app-release.apk
+  ```
+
+### iOS / iPadOS (Xcode Release)
+```bash
+cd MantenimientoVehiculosPro_React
+
+npm run build
+npx cap sync ios
+rm -f ios/App/App/public/*.apk
+
+# Abrir en Xcode o compilar por línea de comandos:
+npx cap open ios
+```
 
 ---
 
 ## ☁️ Despliegue a Producción
 
-### Despliegue del Backend en Google Cloud Run
-
+### 1. Backend en Google Cloud Run (`us-east4`)
 ```bash
 cd vehiculospro-api
 
@@ -205,9 +276,8 @@ gcloud run deploy vehiculospro-api \
   --source . \
   --project=mantenimiento-vehiculos-pro \
   --region=us-east4 \
-  --platform=managed \
   --allow-unauthenticated \
-  --memory=512Mi \
+  --memory=1Gi \
   --cpu=1 \
   --min-instances=0 \
   --max-instances=3 \
@@ -216,49 +286,58 @@ gcloud run deploy vehiculospro-api \
   --set-secrets=/etc/secrets/serviceAccountKey.json=firebase-credentials:latest
 ```
 
-### Despliegue del Frontend en Firebase Hosting
-
+### 2. Frontend Web en Firebase Hosting
 ```bash
 cd MantenimientoVehiculosPro_React
 
 npm run build
-npx firebase-tools deploy --only hosting --project mantenimiento-vehiculos-pro
+firebase deploy --only hosting --project mantenimiento-vehiculos-pro
 ```
 
 ---
 
-## 📋 Catálogo de Endpoints de la API REST
+## 📋 Catálogo Completo de Endpoints de la API REST
 
-| Método | Endpoint | Descripción | Acceso |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/auth/health` | Verificación de salud y estado de la API | Público |
-| `POST` | `/api/auth/login` | Inicio de sesión con usuario y contraseña (retorna JWT) | Público (Rate Limited) |
-| `POST` | `/api/auth/check-username` | Validación de existencia previa de nombre de usuario/correo | Público |
-| `GET` | `/vehiculos` o `/api/vehiculos` | Listar toda la flota de vehículos corporativos | Autenticado |
-| `POST` | `/vehiculos` | Registrar un nuevo automóvil en la flota | Autenticado |
-| `GET` | `/vehiculos/{id}` | Obtener detalle y ficha técnica de un vehículo | Autenticado |
-| `PUT` | `/vehiculos/{id}` | Actualizar información, odómetro o documentación del vehículo | Autenticado |
-| `DELETE` | `/vehiculos/{id}` | Eliminar lógicamente un vehículo de la flota | Autenticado |
-| `GET` | `/mantenimientos` | Historial de mantenciones preventivas y correctivas | Autenticado |
-| `POST` | `/mantenimientos` | Registrar nueva mantención efectuada o programada | Autenticado |
-| `POST` | `/api/turnos/iniciar` | Iniciar turno de conducción con escaneo QR y odómetro inicial | Autenticado |
-| `POST` | `/api/turnos/{id}/finalizar`| Cierre de turno con odómetro final y registro de incidencias | Autenticado |
-| `GET` | `/api/turnos/activo/vehiculo/{id}` | Consultar si un vehículo se encuentra en ruta actualmente | Autenticado |
-| `GET` | `/api/incidentes` | Listar incidentes mecánicos reportados por conductores | Autenticado |
-| `POST` | `/api/incidentes` | Registrar nuevo incidente con fotografía de respaldo | Autenticado |
-| `PUT` | `/api/incidentes/{id}/resolver` | Marcar incidente mecánico como reparado | Autenticado |
-| `POST` | `/api/files/upload` | Subida segura de documentos e imágenes a Firebase Storage | Autenticado |
-| `GET` | `/api/usuarios` | Listado de conductores, mecánicos y administradores | Admin |
-| `POST` | `/api/usuarios` | Crear nuevo usuario con rol asignado | Admin |
+| Módulo | Método | Endpoint | Descripción | Acceso |
+| :--- | :--- | :--- | :--- | :--- |
+| **Auth** | `GET` | `/api/auth/health` | Estado y salud del servicio | Público |
+| **Auth** | `POST` | `/api/auth/login` | Inicio de sesión (retorna JWT) | Público (Rate Limited) |
+| **Auth** | `POST` | `/api/auth/check-username` | Verifica disponibilidad de usuario | Público |
+| **Vehículos** | `GET` | `/api/vehiculos` | Listar toda la flota *(alias `/vehiculos`)* | Autenticado |
+| **Vehículos** | `GET` | `/api/vehiculos/usuario/{usuarioId}` | Listar vehículos asignados a un usuario | Autenticado |
+| **Vehículos** | `GET` | `/api/vehiculos/{vehiculoId}` | Obtener detalle completo del vehículo | Autenticado |
+| **Vehículos** | `POST` | `/api/vehiculos/usuario/{usuarioId}` | Registrar nuevo vehículo en la flota | Autenticado |
+| **Vehículos** | `PUT` | `/api/vehiculos/{vehiculoId}` | Actualizar ficha, odómetro o documentos | Autenticado |
+| **Vehículos** | `PATCH` | `/api/vehiculos/{vehiculoId}/toggle-activo` | Activar / poner fuera de servicio | Autenticado |
+| **Vehículos** | `DELETE` | `/api/vehiculos/{vehiculoId}` | Eliminar vehículo | Autenticado |
+| **Vehículos** | `GET` | `/api/vehiculos/makes` · `/models` | Catálogo oficial de marcas y modelos (NHTSA) | Autenticado |
+| **Mantenimientos** | `GET` | `/api/mantenimientos/vehiculo/{vehiculoId}` | Historial por vehículo *(alias `/mantenimientos`)* | Autenticado |
+| **Mantenimientos** | `POST` | `/api/mantenimientos/vehiculo/{vehiculoId}` | Registrar mantención preventiva/correctiva | Autenticado |
+| **Mantenimientos** | `GET/PUT/DELETE` | `/api/mantenimientos/{id}` | Consultar, editar o eliminar mantención | Autenticado |
+| **Recomendaciones** | `GET` | `/api/recomendaciones` · `/tipo/{tipo}` | Pautas recomendadas de mantenimiento | Autenticado |
+| **Turnos GPS** | `POST` | `/api/turnos/iniciar` | Abrir turno con QR y odómetro inicial | Autenticado |
+| **Turnos GPS** | `PUT` | `/api/turnos/{id}/finalizar` | Cerrar turno con odómetro final y combustible | Autenticado |
+| **Turnos GPS** | `GET` | `/api/turnos/activos` · `/recientes` | Turnos en curso e historial reciente | Autenticado |
+| **Turnos GPS** | `GET` | `/api/turnos/activo/vehiculo/{id}` · `/conductor/{id}` | Validar turno abierto por vehículo o conductor | Autenticado |
+| **Turnos GPS** | `GET` | `/api/turnos/historial/vehiculo/{id}` · `/conductor/{id}` | Historial completo de jornadas | Autenticado |
+| **Incidentes** | `GET` / `POST` | `/api/incidentes` | Listar o reportar incidente con evidencia fotográfica | Autenticado |
+| **Incidentes** | `PUT` | `/api/incidentes/{id}/resolver` | Marcar incidente como resuelto | Autenticado |
+| **Archivos** | `POST` | `/api/files/upload` | Subida autenticada a Firebase Storage | Autenticado |
+| **Alertas** | `POST` | `/api/alertas/vencimientos/ejecutar` | Ejecutar barrido de vencimientos legales (PRT/SOAP/Permiso) | Autenticado |
+| **Exportación** | `GET` | `/api/export/vehiculos/csv` · `/mantenimientos/csv` · `/incidentes/csv` | Descarga de reportes en formato CSV | Autenticado |
+| **Usuarios** | `GET/POST/PUT/DELETE` | `/api/usuarios` · `/api/usuarios/{id}` | Gestión de usuarios y roles | Admin |
+| **Usuarios** | `PATCH` | `/api/usuarios/{id}/toggle-status` · `/profile-image` | Habilitar/deshabilitar usuario y foto de perfil | Admin / Usuario |
+| **Usuarios** | `PUT` | `/api/usuarios/{id}/fcm-token` | Registrar token Firebase Cloud Messaging (Push) | Autenticado |
 
 ---
 
-## 🔒 Buenas Prácticas de Seguridad Implementadas
+## 🔒 Seguridad y Respaldos
 
-1. **Cero Credenciales en Código:** Ni contraseñas de base de datos ni llaves de servicio de Firebase están almacenadas en el control de versiones. Todas se inyectan en tiempo de ejecución mediante **Google Cloud Secret Manager** y variables de entorno.
-2. **Defensa contra Ataques de Fuerza Bruta:** Filtro activo de límite de tasa (*Rate Limiting*) que restringe intentos abusivos por dirección IP.
-3. **Canales Cifrados de Extremo a Extremo:** Toda la comunicación entre Clientes, Cloud Run y Neon PostgreSQL viaja bajo TLS 1.3 / SSL forzado.
-4. **Almacenamiento Aislado:** Reglas de Firebase Storage configuradas con lectura pública solo para URLs firmadas y escritura restringida exclusivamente a la cuenta de servicio de backend.
+1. **Cero secretos en Git:** Contraseñas de Neon, llaves JWT y credenciales de Firebase se inyectan exclusivamente vía **Google Cloud Secret Manager** y variables de entorno de Cloud Run. Los archivos `.env.local`, `.neon`, `.firebase` y `backups/` están excluidos en `.gitignore`.
+2. **Defensa perimetral:** Rate Limiting por IP (`HTTP 429`), contraseñas BCrypt, sesiones JWT stateless y cifrado TLS/SSL obligatorio de extremo a extremo.
+3. **Estrategia de Respaldo:**
+   * **Código:** Repositorio remoto GitHub (`main` + tags de versión) y respaldo portable offline (`git bundle create`).
+   * **Base de Datos:** Exportación periódica con `pg_dump --no-owner --no-acl` hacia carpeta local `backups/` (excluida de Git).
 
 ---
 
@@ -266,4 +345,4 @@ npx firebase-tools deploy --only hosting --project mantenimiento-vehiculos-pro
 
 * **Desarrollador:** David Trureo Ahumada ([@DavidTrureo](https://github.com/DavidTrureo))
 * **Proyecto:** Mantención Vehículos Pro
-* **Licencia:** Proyecto Privado para uso corporativo y gestión vehicular.
+* **Licencia:** Proyecto Privado para uso corporativo y gestión de flotas vehiculares.
