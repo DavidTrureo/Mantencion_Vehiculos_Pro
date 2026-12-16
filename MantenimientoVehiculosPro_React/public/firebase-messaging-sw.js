@@ -1,23 +1,38 @@
-importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: "AIzaSyCCQmdUqWcMFdzRROA0XGzf_wf_RfZSAQc",
-  authDomain: "vito-sis-control.firebaseapp.com",
-  projectId: "vito-sis-control",
-  storageBucket: "vito-sis-control.firebasestorage.app",
-  messagingSenderId: "64069146165"
+  apiKey: "AIzaSyB6sENEwUDaPlmkAchnUfi1byMMjuJTmwg",
+  authDomain: "mantenimiento-vehiculos-pro.firebaseapp.com",
+  projectId: "mantenimiento-vehiculos-pro",
+  storageBucket: "mantenimiento-vehiculos-pro.firebasestorage.app",
+  messagingSenderId: "88453754134",
+  appId: "1:88453754134:web:03e027e576e02895d47437"
 });
 
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
-  console.log('Received background message ', payload);
-  const notificationTitle = payload.notification.title || "Alerta de VehículosPro";
+  const notificationTitle = payload?.notification?.title || 'Alerta de VehículosPro';
   const notificationOptions = {
-    body: payload.notification.body,
-    icon: '/logo.png'
+    body: payload?.notification?.body || 'Tienes una nueva notificación de tu flota.',
+    icon: '/logo.png',
+    badge: '/logo.png',
+    data: payload?.data || {}
   };
 
   self.registration.showNotification(notificationTitle, notificationOptions);
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) return client.focus();
+      }
+      if (clients.openWindow) return clients.openWindow('/dashboard');
+      return null;
+    })
+  );
 });

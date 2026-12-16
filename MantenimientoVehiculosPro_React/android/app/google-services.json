@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "88453754134",
+    "project_id": "mantenimiento-vehiculos-pro",
+    "storage_bucket": "mantenimiento-vehiculos-pro.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:88453754134:android:14e25a5ba608d972d47437",
+        "android_client_info": {
+          "package_name": "com.mantenimiento.vehiculospro"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBw5XdDRn1q8Mst_rCkciMwC1u4DQ6RZyc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

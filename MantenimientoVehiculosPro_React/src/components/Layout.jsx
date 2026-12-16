@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
+import Toast from './Toast';
 import { Menu, X, Car } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const Layout = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pushToast, setPushToast] = useState(null);
   const { user } = useAuth();
 
   useEffect(() => {
@@ -15,6 +17,18 @@ const Layout = () => {
       });
     }
   }, [user]);
+
+  useEffect(() => {
+    const handleForegroundPush = (event) => {
+      const { title, body } = event.detail || {};
+      setPushToast({
+        message: body ? `🔔 ${title}: ${body}` : `🔔 ${title || 'Nueva notificación'}`,
+        type: 'info'
+      });
+    };
+    window.addEventListener('vehiculospro:push', handleForegroundPush);
+    return () => window.removeEventListener('vehiculospro:push', handleForegroundPush);
+  }, []);
 
   if (!user) return <Outlet />;
 
@@ -70,6 +84,14 @@ const Layout = () => {
       <main className="main-content">
         <Outlet />
       </main>
+
+      {pushToast && (
+        <Toast
+          message={pushToast.message}
+          type={pushToast.type}
+          onClose={() => setPushToast(null)}
+        />
+      )}
 
       <style>{`
         .desktop-sidebar-container {
