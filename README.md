@@ -335,6 +335,8 @@ firebase deploy --only hosting --project mantenimiento-vehiculos-pro
 | **Usuarios** | `GET/POST/PUT/DELETE` | `/api/usuarios` · `/api/usuarios/{id}` | Gestión de usuarios y roles | Admin |
 | **Usuarios** | `PATCH` | `/api/usuarios/{id}/toggle-status` · `/profile-image` | Habilitar/deshabilitar usuario y foto de perfil | Admin / Usuario |
 | **Usuarios** | `PUT` | `/api/usuarios/{id}/fcm-token` | Registrar token Firebase Cloud Messaging (Push) | Autenticado |
+| **Copiloto IA** | `POST` | `/api/copilot/consultar` · `/enseniar` · `/{id}/votar` | Memoria evolutiva en PostgreSQL, consultas en vivo de flota y autoaprendizaje | Autenticado |
+| **Copiloto IA** | `GET` | `/api/copilot/sugerencias` · `/stats` | Sugerencias frecuentes y estadísticas de conocimiento aprendido | Autenticado |
 
 ---
 

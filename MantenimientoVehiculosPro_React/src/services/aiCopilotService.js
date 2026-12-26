@@ -1,4 +1,5 @@
 import { buildAcousticDiagnosis, ACOUSTIC_ZONES } from './acousticDiagnosisService';
+import { api } from './api';
 
 // Servicio de Copiloto IA Mecánico Especializado
 // Diseñado con Restricción Estricta de Dominio (Solo Mecánica),
@@ -213,6 +214,7 @@ He procesado tu consulta sobre la anomalía reportada.
  */
 export const consultCopilotoIA = async ({ vehicle, userQuery, chatHistory = [] }) => {
   const apiKey = getGeminiApiKey();
+  const marcaModelo = vehicle ? `${vehicle.marca || ''} ${vehicle.modelo || ''}`.trim() : '';
 
   // 1. Filtrado de dominio estricto previo a llamada API
   if (!isMechanicalTopic(userQuery)) {
@@ -225,16 +227,36 @@ export const consultCopilotoIA = async ({ vehicle, userQuery, chatHistory = [] }
     };
   }
 
-  // 2. Si no hay API Key configurada, utilizar el motor empírico de respaldo
+  // 2. Consultar primero la Memoria Evolutiva + Datos en Vivo de la Flota en PostgreSQL
+  try {
+    const memRes = await api.consultarCopilot(userQuery, marcaModelo);
+    if (memRes && memRes.encontrado && memRes.respuesta) {
+      return {
+        text: memRes.respuesta,
+        isGeminiLive: false,
+        isLiveFleet: memRes.fuente === 'FLOTA_EN_VIVO',
+        isLearnedMemory: memRes.fuente !== 'FLOTA_EN_VIVO',
+        fuente: memRes.fuente,
+        conocimientoId: memRes.conocimientoId || null,
+        usos: memRes.usos || 1
+      };
+    }
+  } catch (memErr) {
+    console.warn('Memoria Copilot no disponible temporalmente, continuando con IA:', memErr.message);
+  }
+
+  // 3. Si no hay API Key configurada, utilizar el motor empírico de respaldo
   if (!apiKey) {
     return {
       text: generateEmpiricalFallback(vehicle, userQuery),
       isGeminiLive: false,
-      isRefusal: false
+      isRefusal: false,
+      canLearn: true,
+      originalQuestion: userQuery
     };
   }
 
-  // 3. Llamada en vivo a Google Gemini API
+  // 4. Llamada en vivo a Google Gemini API (+ autoaprendizaje en PostgreSQL)
   try {
     const systemPrompt = buildSystemInstruction(vehicle);
 
@@ -289,9 +311,27 @@ export const consultCopilotoIA = async ({ vehicle, userQuery, chatHistory = [] }
       };
     }
 
+    // Autoaprendizaje: guardar la respuesta nueva de Gemini en PostgreSQL para futuras consultas
+    let savedId = null;
+    try {
+      const saved = await api.enseniarCopilot({
+        pregunta: userQuery,
+        respuesta: generatedText,
+        marcaModelo: marcaModelo || 'GENERAL',
+        categoria: 'APRENDIDA'
+      });
+      savedId = saved?.id || null;
+    } catch (saveErr) {
+      console.warn('No se pudo auto-guardar conocimiento en PostgreSQL:', saveErr.message);
+    }
+
     return {
       text: generatedText,
-      isGeminiLive: true
+      isGeminiLive: true,
+      autoLearned: !!savedId,
+      conocimientoId: savedId,
+      canLearn: !savedId,
+      originalQuestion: userQuery
     };
   } catch (error) {
     console.error("Excepción al consultar Gemini API:", error);

@@ -24,7 +24,12 @@ import {
   RefreshCw,
   Mic,
   Square,
-  Volume2
+  Volume2,
+  Brain,
+  ThumbsUp,
+  ThumbsDown,
+  GraduationCap,
+  BookmarkPlus
 } from 'lucide-react';
 import Toast from '../components/Toast';
 import { 
@@ -75,6 +80,13 @@ const CopilotoIA = () => {
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState(getGeminiApiKey());
   const [isLiveConnected, setIsLiveConnected] = useState(!!getGeminiApiKey());
+
+  // Autoaprendizaje / Memoria Evolutiva (PostgreSQL)
+  const [copilotStats, setCopilotStats] = useState({ totalConocimientos: 0, aprendidosPorEquipo: 0, totalUsos: 0 });
+  const [suggestions, setSuggestions] = useState([]);
+  const [showTeachModal, setShowTeachModal] = useState(false);
+  const [teachForm, setTeachForm] = useState({ pregunta: '', palabrasClave: '', marcaModelo: '', respuesta: '' });
+  const [savingTeach, setSavingTeach] = useState(false);
 
   // Diagnóstico Acústico por Micrófono (Web Audio API + FFT)
   const [acousticZone, setAcousticZone] = useState('motor');
@@ -167,6 +179,81 @@ const CopilotoIA = () => {
       cleanupAudioResources();
     };
   }, [cleanupAudioResources]);
+
+  const loadCopilotMemory = useCallback(async () => {
+    try {
+      const [st, sug] = await Promise.all([
+        api.getStatsCopilot().catch(() => null),
+        api.getSugerenciasCopilot().catch(() => [])
+      ]);
+      if (st) setCopilotStats(st);
+      if (Array.isArray(sug)) setSuggestions(sug);
+    } catch {
+      // Silencioso si está sin conexión
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCopilotMemory();
+  }, [loadCopilotMemory]);
+
+  const handleVoteMessage = async (msgIdx, conocimientoId, util) => {
+    if (!conocimientoId) return;
+    try {
+      await api.votarCopilot(conocimientoId, util);
+      setChatMessages(prev => prev.map((m, i) => i === msgIdx ? { ...m, voted: util ? 'up' : 'down' } : m));
+      setToast({
+        message: util ? '¡Gracias! El Copiloto reforzó esta solución en su memoria.' : 'Feedback registrado para mejorar futuras respuestas.',
+        type: 'success'
+      });
+    } catch {
+      setToast({ message: 'No se pudo registrar el voto en este momento.', type: 'error' });
+    }
+  };
+
+  const handleQuickLearnMessage = async (msgIdx, msg) => {
+    if (!msg?.originalQuestion || !msg?.text) return;
+    try {
+      const marcaModelo = activeVehicle ? `${activeVehicle.marca || ''} ${activeVehicle.modelo || ''}`.trim() : 'GENERAL';
+      const saved = await api.enseniarCopilot({
+        pregunta: msg.originalQuestion,
+        respuesta: msg.text,
+        marcaModelo: marcaModelo || 'GENERAL',
+        categoria: 'APRENDIDA'
+      });
+      setChatMessages(prev => prev.map((m, i) => i === msgIdx ? { ...m, canLearn: false, autoLearned: true, conocimientoId: saved?.id || null } : m));
+      loadCopilotMemory();
+      setToast({ message: '¡Solución guardada en la memoria evolutiva de la flota!', type: 'success' });
+    } catch {
+      setToast({ message: 'No se pudo guardar en la memoria del servidor.', type: 'error' });
+    }
+  };
+
+  const handleSubmitTeach = async (e) => {
+    e.preventDefault();
+    if (!teachForm.pregunta.trim() || !teachForm.respuesta.trim()) {
+      setToast({ message: 'Indica al menos la pregunta y la solución verificada.', type: 'warning' });
+      return;
+    }
+    setSavingTeach(true);
+    try {
+      await api.enseniarCopilot({
+        pregunta: teachForm.pregunta,
+        palabrasClave: teachForm.palabrasClave,
+        marcaModelo: teachForm.marcaModelo || (activeVehicle ? `${activeVehicle.marca} ${activeVehicle.modelo}`.trim() : 'GENERAL'),
+        respuesta: teachForm.respuesta,
+        categoria: 'APRENDIDA'
+      });
+      setShowTeachModal(false);
+      setTeachForm({ pregunta: '', palabrasClave: '', marcaModelo: '', respuesta: '' });
+      loadCopilotMemory();
+      setToast({ message: '¡Conocimiento enseñado al Copiloto! Ya está disponible para toda la flota.', type: 'success' });
+    } catch (err) {
+      setToast({ message: err.message || 'Error al guardar conocimiento.', type: 'error' });
+    } finally {
+      setSavingTeach(false);
+    }
+  };
 
   const stopAcousticRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -404,12 +491,10 @@ const CopilotoIA = () => {
   };
 
   // Chat con el copiloto
-  const handleSendChat = async (e) => {
-    e.preventDefault();
-    if (!inputChat.trim() || isChatLoading) return;
-
-    const userText = inputChat.trim();
-    const newHistory = [...chatMessages, { sender: 'user', text: userText }];
+  const sendChatQuery = async (userText) => {
+    if (!userText.trim() || isChatLoading) return;
+    const cleanText = userText.trim();
+    const newHistory = [...chatMessages, { sender: 'user', text: cleanText }];
     setChatMessages(newHistory);
     setInputChat('');
     setIsChatLoading(true);
@@ -417,7 +502,7 @@ const CopilotoIA = () => {
     try {
       const response = await consultCopilotoIA({
         vehicle: activeVehicle,
-        userQuery: userText,
+        userQuery: cleanText,
         chatHistory: chatMessages
       });
 
@@ -427,9 +512,18 @@ const CopilotoIA = () => {
           sender: 'ai',
           text: response.text,
           isGeminiLive: response.isGeminiLive,
-          isRefusal: response.isRefusal
+          isRefusal: response.isRefusal,
+          isLiveFleet: response.isLiveFleet,
+          isLearnedMemory: response.isLearnedMemory,
+          autoLearned: response.autoLearned,
+          conocimientoId: response.conocimientoId || null,
+          canLearn: response.canLearn || false,
+          originalQuestion: response.originalQuestion || cleanText
         }
       ]);
+      if (response.autoLearned || response.isLearnedMemory) {
+        loadCopilotMemory();
+      }
     } catch (err) {
       console.error("Error en consulta de chat IA:", err);
       setChatMessages([
@@ -442,6 +536,11 @@ const CopilotoIA = () => {
     } finally {
       setIsChatLoading(false);
     }
+  };
+
+  const handleSendChat = async (e) => {
+    e.preventDefault();
+    await sendChatQuery(inputChat);
   };
 
   return (
@@ -760,24 +859,85 @@ const CopilotoIA = () => {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowKeyModal(true)}
-              className="btn btn-secondary"
-              style={{
-                padding: '0.35rem 0.65rem',
-                fontSize: '0.75rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                borderRadius: 'var(--radius-sm)'
-              }}
-              title="Configurar Google Gemini API Key"
-            >
-              <Key size={13} color="#a855f7" />
-              <span>{isLiveConnected ? 'API Key Conectada' : 'Configurar API'}</span>
-            </button>
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              {copilotStats.totalConocimientos > 0 && (
+                <span style={{ fontSize: '0.7rem', color: '#34d399', backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.25)', padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: 600 }} title="Conocimientos guardados en PostgreSQL">
+                  <Brain size={12} />
+                  {copilotStats.totalConocimientos} en memoria
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTeachForm(prev => ({
+                    ...prev,
+                    marcaModelo: activeVehicle ? `${activeVehicle.marca} ${activeVehicle.modelo}`.trim() : ''
+                  }));
+                  setShowTeachModal(true);
+                }}
+                className="btn btn-secondary"
+                style={{
+                  padding: '0.35rem 0.6rem',
+                  fontSize: '0.75rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  borderRadius: 'var(--radius-sm)',
+                  borderColor: 'rgba(16, 185, 129, 0.35)',
+                  color: '#6ee7b7'
+                }}
+                title="Enseñar solución real de taller al Copiloto"
+              >
+                <GraduationCap size={13} />
+                <span>Enseñar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowKeyModal(true)}
+                className="btn btn-secondary"
+                style={{
+                  padding: '0.35rem 0.65rem',
+                  fontSize: '0.75rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  borderRadius: 'var(--radius-sm)'
+                }}
+                title="Configurar Google Gemini API Key"
+              >
+                <Key size={13} color="#a855f7" />
+                <span>{isLiveConnected ? 'API Key Conectada' : 'Configurar API'}</span>
+              </button>
+            </div>
           </div>
+
+          {/* Sugerencias rápidas desde Memoria Evolutiva */}
+          {suggestions.length > 0 && (
+            <div style={{ padding: '0.5rem 1rem', borderBottom: '1px solid var(--border-color)', backgroundColor: 'rgba(0,0,0,0.14)', display: 'flex', gap: '0.4rem', overflowX: 'auto', flexWrap: 'nowrap' }}>
+              {suggestions.slice(0, 4).map((s, sIdx) => (
+                <button
+                  key={sIdx}
+                  type="button"
+                  disabled={isChatLoading}
+                  onClick={() => sendChatQuery(s)}
+                  style={{
+                    whiteSpace: 'nowrap',
+                    fontSize: '0.72rem',
+                    padding: '0.25rem 0.6rem',
+                    borderRadius: '999px',
+                    border: '1px solid rgba(168, 85, 247, 0.3)',
+                    backgroundColor: 'rgba(168, 85, 247, 0.08)',
+                    color: '#e9d5ff',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Mensajes del Chat */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -808,9 +968,17 @@ const CopilotoIA = () => {
                         <span style={{ fontSize: '0.65rem', color: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.15)', padding: '0.15rem 0.4rem', borderRadius: '4px', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
                           ⚠️ Filtro de Dominio
                         </span>
+                      ) : msg.isLiveFleet ? (
+                        <span style={{ fontSize: '0.65rem', color: '#34d399', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '0.15rem 0.4rem', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                          📊 Flota en Vivo (BD)
+                        </span>
+                      ) : msg.isLearnedMemory ? (
+                        <span style={{ fontSize: '0.65rem', color: '#34d399', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '0.15rem 0.4rem', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                          🧠 Memoria Aprendida ({msg.usos || 1}x)
+                        </span>
                       ) : msg.isGeminiLive ? (
                         <span style={{ fontSize: '0.65rem', color: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.15)', padding: '0.15rem 0.4rem', borderRadius: '4px', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                          ✨ Gemini Flash Live
+                          ✨ Gemini Flash Live {msg.autoLearned ? '· 🧠 Autoaprendido' : ''}
                         </span>
                       ) : (
                         <span style={{ fontSize: '0.65rem', color: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.12)', padding: '0.15rem 0.4rem', borderRadius: '4px', border: '1px solid rgba(167, 139, 250, 0.25)' }}>
@@ -823,6 +991,76 @@ const CopilotoIA = () => {
                   <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {msg.text}
                   </div>
+
+                  {isAi && idx > 0 && !msg.isRefusal && (msg.conocimientoId || msg.canLearn) && (
+                    <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.6rem', paddingTop: '0.45rem', borderTop: '1px solid rgba(255,255,255,0.06)', flexWrap: 'wrap', alignItems: 'center' }}>
+                      {msg.conocimientoId && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!!msg.voted}
+                            onClick={() => handleVoteMessage(idx, msg.conocimientoId, true)}
+                            style={{
+                              fontSize: '0.7rem',
+                              padding: '0.2rem 0.5rem',
+                              borderRadius: '4px',
+                              border: '1px solid rgba(16, 185, 129, 0.35)',
+                              backgroundColor: msg.voted === 'up' ? 'rgba(16, 185, 129, 0.25)' : 'transparent',
+                              color: '#6ee7b7',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.25rem',
+                              cursor: msg.voted ? 'default' : 'pointer'
+                            }}
+                          >
+                            <ThumbsUp size={11} />
+                            <span>Útil</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!!msg.voted}
+                            onClick={() => handleVoteMessage(idx, msg.conocimientoId, false)}
+                            style={{
+                              fontSize: '0.7rem',
+                              padding: '0.2rem 0.5rem',
+                              borderRadius: '4px',
+                              border: '1px solid rgba(239, 68, 68, 0.35)',
+                              backgroundColor: msg.voted === 'down' ? 'rgba(239, 68, 68, 0.25)' : 'transparent',
+                              color: '#fca5a5',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.25rem',
+                              cursor: msg.voted ? 'default' : 'pointer'
+                            }}
+                          >
+                            <ThumbsDown size={11} />
+                            <span>Mejorar</span>
+                          </button>
+                        </>
+                      )}
+                      {msg.canLearn && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickLearnMessage(idx, msg)}
+                          style={{
+                            fontSize: '0.7rem',
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '4px',
+                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                            backgroundColor: 'rgba(56, 189, 248, 0.1)',
+                            color: '#7dd3fc',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.3rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <BookmarkPlus size={12} />
+                          <span>Guardar en memoria de flota</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1099,6 +1337,85 @@ const CopilotoIA = () => {
                     Guardar Configuración
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showTeachModal && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
+          <div className="glass-card" style={{ maxWidth: '520px', width: '100%', padding: '1.5rem', border: '1px solid rgba(16, 185, 129, 0.4)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.1rem', color: '#34d399' }}>
+                <GraduationCap size={20} />
+                <span>Enseñar al Copiloto (Autoaprendizaje)</span>
+              </h3>
+              <button type="button" onClick={() => setShowTeachModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitTeach} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div>
+                <label className="form-label" style={{ fontSize: '0.8rem' }}>Pregunta o síntoma frecuente *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Ej: Ruido metálico en frío al encender Toyota Hilux 2.8"
+                  value={teachForm.pregunta}
+                  onChange={(e) => setTeachForm(prev => ({ ...prev, pregunta: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                <div>
+                  <label className="form-label" style={{ fontSize: '0.8rem' }}>Vehículo (opcional)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Ej: Toyota Hilux"
+                    value={teachForm.marcaModelo}
+                    onChange={(e) => setTeachForm(prev => ({ ...prev, marcaModelo: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontSize: '0.8rem' }}>Palabras clave (opcional)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="hilux,tensor,frio,correa"
+                    value={teachForm.palabrasClave}
+                    onChange={(e) => setTeachForm(prev => ({ ...prev, palabrasClave: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="form-label" style={{ fontSize: '0.8rem' }}>Solución verificada en taller *</label>
+                <textarea
+                  className="form-input"
+                  rows={4}
+                  placeholder="Describe la causa raíz real, el repuesto exacto o la recomendación para que el Copiloto la recuerde siempre..."
+                  value={teachForm.respuesta}
+                  onChange={(e) => setTeachForm(prev => ({ ...prev, respuesta: e.target.value }))}
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
+                <button type="button" onClick={() => setShowTeachModal(false)} className="btn btn-secondary" style={{ fontSize: '0.82rem' }}>
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTeach}
+                  className="btn btn-primary"
+                  style={{ fontSize: '0.82rem', background: 'linear-gradient(135deg, #059669, #0284c7)', border: 'none', fontWeight: 700 }}
+                >
+                  {savingTeach ? 'Guardando...' : 'Guardar en Memoria de Flota'}
+                </button>
               </div>
             </form>
           </div>

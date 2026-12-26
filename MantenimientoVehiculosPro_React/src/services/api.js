@@ -586,6 +586,48 @@ export const api = {
       body: formData,
     });
     return handleResponse(res);
+  },
+
+  // Copiloto IA con Autoaprendizaje (PostgreSQL)
+  consultarCopilot: async (pregunta, marcaModelo = '') => {
+    const res = await fetch(`${BASE_URL}/api/copilot/consultar`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ pregunta, marcaModelo }),
+    });
+    return handleResponse(res);
+  },
+
+  enseniarCopilot: async ({ pregunta, palabrasClave = '', respuesta, marcaModelo = 'GENERAL', categoria = 'APRENDIDA' }) => {
+    const res = await fetch(`${BASE_URL}/api/copilot/enseniar`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ pregunta, palabrasClave, respuesta, marcaModelo, categoria }),
+    });
+    return handleResponse(res);
+  },
+
+  votarCopilot: async (id, util) => {
+    const res = await fetch(`${BASE_URL}/api/copilot/${id}/votar`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ util }),
+    });
+    return handleResponse(res);
+  },
+
+  getSugerenciasCopilot: async () => {
+    const res = await fetch(`${BASE_URL}/api/copilot/sugerencias`, {
+      headers: getHeaders(),
+    });
+    return handleResponse(res);
+  },
+
+  getStatsCopilot: async () => {
+    const res = await fetch(`${BASE_URL}/api/copilot/stats`, {
+      headers: getHeaders(),
+    });
+    return handleResponse(res);
   }
 };
 
