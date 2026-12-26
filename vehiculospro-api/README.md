@@ -58,7 +58,7 @@ Nunca versiones secretos reales en Git (`env.yaml` y `serviceAccountKey.json` es
 | :--- | :--- | :--- |
 | `PORT` | Puerto HTTP del servidor (Cloud Run lo inyecta automáticamente) | `8080` |
 | `DB_URL` | Cadena JDBC SSL de PostgreSQL (Neon o local) | `jdbc:postgresql://<host>/neondb?sslmode=require&prepareThreshold=0` |
-| `DB_USERNAME` | Usuario de base de datos | `neondb_owner` |
+| `DB_USERNAME` | Usuario de base de datos | *(definido por entorno)* |
 | `DB_PASSWORD` | Contraseña de base de datos | *(secreto)* |
 | `JWT_SECRET` | Clave secreta HMAC para firmar tokens JWT | *(secreto)* |
 | `JWT_EXPIRATION_MS` | Duración del JWT en milisegundos | `36000000` (10 h) |
