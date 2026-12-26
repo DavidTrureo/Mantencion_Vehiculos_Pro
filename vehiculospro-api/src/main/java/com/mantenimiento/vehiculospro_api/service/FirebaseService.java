@@ -9,12 +9,47 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 @Service
 public class FirebaseService {
+
+    public String extractObjectName(String fileUrl) {
+        if (fileUrl == null || fileUrl.isBlank()) {
+            return null;
+        }
+        try {
+            int markerIdx = fileUrl.indexOf("/o/");
+            if (markerIdx >= 0) {
+                String afterO = fileUrl.substring(markerIdx + 3);
+                int qIdx = afterO.indexOf('?');
+                String encoded = qIdx >= 0 ? afterO.substring(0, qIdx) : afterO;
+                return URLDecoder.decode(encoded, StandardCharsets.UTF_8);
+            }
+            if (fileUrl.startsWith("vehiculos_pro/")) {
+                return fileUrl;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    public boolean deleteFileByUrl(String fileUrl) {
+        String objectName = extractObjectName(fileUrl);
+        if (objectName == null || !objectName.startsWith("vehiculos_pro/")) {
+            return false;
+        }
+        try {
+            Bucket bucket = StorageClient.getInstance().bucket();
+            var blob = bucket.get(objectName);
+            return blob != null && blob.delete();
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     public String uploadFile(MultipartFile file) throws IOException {
         String originalFilename = file.getOriginalFilename();

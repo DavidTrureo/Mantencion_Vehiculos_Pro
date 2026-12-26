@@ -330,6 +330,7 @@ firebase deploy --only hosting --project mantenimiento-vehiculos-pro
 | **Incidentes** | `GET` / `POST` | `/api/incidentes` | Listar o reportar incidente con evidencia fotográfica | Autenticado |
 | **Incidentes** | `PUT` | `/api/incidentes/{id}/resolver` | Marcar incidente como resuelto | Autenticado |
 | **Archivos** | `POST` | `/api/files/upload` | Subida autenticada a Firebase Storage | Autenticado |
+| **Almacenamiento** | `GET` / `POST` | `/api/almacenamiento/resumen` · `/limpiar` | Auditoría y autolimpieza segura de imágenes/archivos huérfanos en Storage | Admin / Mecánico |
 | **Alertas** | `POST` | `/api/alertas/vencimientos/ejecutar` | Ejecutar barrido de vencimientos legales (PRT/SOAP/Permiso) | Autenticado |
 | **Exportación** | `GET` | `/api/export/vehiculos/csv` · `/mantenimientos/csv` · `/incidentes/csv` | Descarga de reportes en formato CSV | Autenticado |
 | **Usuarios** | `GET/POST/PUT/DELETE` | `/api/usuarios` · `/api/usuarios/{id}` | Gestión de usuarios y roles | Admin |
