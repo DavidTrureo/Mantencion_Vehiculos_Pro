@@ -92,7 +92,6 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/incidentes/*/resolver").hasAnyRole("ADMIN", "MECANICO")
                         .requestMatchers("/api/export/**").hasAnyRole("ADMIN", "MECANICO")
                         .requestMatchers("/api/alertas/**").hasAnyRole("ADMIN", "MECANICO")
-                        .requestMatchers("/api/almacenamiento/**").hasAnyRole("ADMIN", "MECANICO")
                         // 7. Todo lo demás requiere usuario autenticado con JWT válido
                         .anyRequest().authenticated()
                 );
